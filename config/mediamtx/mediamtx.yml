@@ -1,0 +1,50 @@
+# MediaMTX auf dem Mac Mini – nimmt die ISO-Spuren aus OBS (Source Record) per RTMP an
+# und schreibt sie als 10-Sekunden-Segmente auf die SSD. Getestet mit MediaMTX ≥ 1.9.
+# Installation: brew install mediamtx · Start: siehe config/launchd/de.uemedia.mediamtx.plist
+
+logLevel: info
+logDestinations: [stdout]
+
+# Nur was ClipIt braucht: RTMP rein, API für den Live-Status. Alles andere aus.
+rtmp: yes
+rtmpAddress: :1935
+rtsp: no
+hls: no
+webrtc: no
+srt: yes            # optional: Alternative zu RTMP (Source Record kann auch SRT)
+srtAddress: :8890
+
+api: yes
+apiAddress: 127.0.0.1:9997
+metrics: no
+playback: no
+
+# Wer darf publizieren? Nur der Streaming-PC (IP anpassen!) mit Benutzer/Passwort.
+authMethod: internal
+authInternalUsers:
+  - user: clipit
+    pass: bitte-aendern          # identisch mit der Server-URL in Source Record
+    ips: ["192.168.1.0/24"]      # LAN; enger: ["192.168.1.20/32"]
+    permissions:
+      - action: publish
+  - user: any
+    pass:
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: read
+      - action: api
+
+pathDefaults:
+  record: yes
+  # %path = facecam | game | guests. Dateiname = Startzeit (lokal) – ClipIt liest sie daraus.
+  recordPath: __HOME__/ClipIt/recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordSegmentDuration: 10s
+  # Segmente löscht ClipIt erst nach dem Archivieren. 0s = MediaMTX räumt nie selbst auf.
+  recordDeleteAfter: 0s
+
+paths:
+  facecam:
+  game:
+  guests:

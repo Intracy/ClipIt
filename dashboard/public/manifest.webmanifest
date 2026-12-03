@@ -1,0 +1,9 @@
+{
+  "name": "ClipIt",
+  "short_name": "ClipIt",
+  "start_url": "/#/feed",
+  "display": "standalone",
+  "background_color": "#07060b",
+  "theme_color": "#07060b",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,0 +1,156 @@
+import { useState } from 'react';
+import { api, fmtClock } from '../api';
+import { TopBar } from '../App';
+import { go, useLive, useSnack } from '../store';
+
+const STAGES = ['Aufnahme', 'Transkript', 'Highlight-Suche', 'Render', 'Review'];
+
+function Meter({ value, warn = 70, crit = 90 }: { value: number; warn?: number; crit?: number }) {
+  const cls = value >= crit ? 'crit' : value >= warn ? 'hot' : '';
+  return (
+    <div className={`meter ${cls}`} role="meter" aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
+      <div style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+    </div>
+  );
+}
+
+function Tile({ icon, label, children, big }: { icon: string; label: string; children: React.ReactNode; big?: boolean }) {
+  return (
+    <section className={`tile${big ? ' big' : ''}`}>
+      <div className="tile-head"><span className="ms" aria-hidden>{icon}</span><span className="label">{label}</span></div>
+      {children}
+    </section>
+  );
+}
+
+export function LivePage() {
+  const { status: s, events, words, connected } = useLive();
+  const snack = useSnack();
+  const [busy, setBusy] = useState(false);
+  const live = !!s?.stream && !s.stream.ended;
+
+  const clipNow = async () => {
+    setBusy(true);
+    try { await api.trigger(); snack('Moment markiert – Clip folgt in ca. 1 Minute'); }
+    catch (e) { snack((e as Error).message, true); }
+    finally { setBusy(false); }
+  };
+
+  const sys = s?.system;
+  const stageIdx = s ? (s.render_queue > 0 ? 3 : s.stage === 'Highlight-Suche' ? 2 : live ? 1 : s.review_open ? 4 : -1) : -1;
+  const uptime = s?.stream ? Math.max(0, (s.t - s.stream.started) / 60) : 0;
+
+  return (
+    <>
+      <TopBar title="Live">
+        {live ? <span className="live-badge"><span className="dot" />LIVE · {Math.floor(uptime / 60)}:{String(Math.floor(uptime % 60)).padStart(2, '0')} h</span>
+          : <span className="idle-badge">{connected ? (s?.stage ?? 'Bereit').toUpperCase() : 'OFFLINE'}</span>}
+        <button className="btn clip-now" onClick={clipNow} disabled={!live || busy}>
+          <span className="ms">content_cut</span>Clip jetzt
+        </button>
+      </TopBar>
+      <div className="page">
+        <div className="pipeline" aria-label="Pipeline">
+          {STAGES.map((st, i) => (
+            <span key={st} className={`step${i === stageIdx ? ' on' : ''}`}>
+              <span className="ms" style={{ fontSize: 18 }} aria-hidden>{['radio_button_checked', 'subtitles', 'auto_awesome', 'movie', 'rate_review'][i]}</span>{st}
+            </span>
+          ))}
+        </div>
+
+        <div className="tiles">
+          <Tile icon="stadia_controller" label="Stream" big>
+            <div className="tile-val" style={{ fontSize: 22 }}>{s?.stream?.game || (live ? 'Kategorie unbekannt' : 'Kein Stream aktiv')}</div>
+            <div className="row small muted">
+              {s?.stream && <span className="tag">{s.stream.id}</span>}
+              {s?.stream && <span className="tag">Preset {s.stream.preset}</span>}
+              <span className={`tag`} style={{ color: s?.obs ? 'var(--ok)' : undefined }}>OBS {s?.obs ? 'verbunden' : 'aus'}</span>
+              <span className="tag" style={{ color: s?.twitch ? 'var(--ok)' : undefined }}>Twitch {s?.twitch ? 'verbunden' : 'aus'}</span>
+            </div>
+          </Tile>
+          <Tile icon="rate_review" label="Zum Review">
+            <div className="tile-val">{s?.review_open ?? '–'}</div>
+            <button className="btn tonal" onClick={() => go('review')} disabled={!s?.review_open}>Ansehen</button>
+          </Tile>
+          <Tile icon="movie" label="Clips heute">
+            <div className="tile-val">{s ? Object.values(s.clips).reduce((a, b) => a + b, 0) : '–'}
+              <small>{s ? `${s.clips.approved ?? 0} frei` : ''}</small></div>
+            <div className="small muted">Render-Warteschlange: {s?.render_queue ?? 0} · Momente offen: {s?.moments_waiting ?? 0}</div>
+          </Tile>
+
+          <Tile icon="memory" label="CPU">
+            <div className="tile-val">{sys ? Math.round(sys.cpu) : '–'}<small>%</small></div>
+            <Meter value={sys?.cpu ?? 0} />
+          </Tile>
+          <Tile icon="developer_board" label="GPU">
+            <div className="tile-val">{sys?.gpu != null ? Math.round(sys.gpu) : '–'}<small>%{sys?.temp ? ` · ${Math.round(sys.temp)} °C` : ''}</small></div>
+            <Meter value={sys?.gpu ?? 0} />
+          </Tile>
+          <Tile icon="memory_alt" label="RAM">
+            <div className="tile-val">{sys ? sys.ram_used_gb : '–'}<small>/ {sys?.ram_total_gb ?? '–'} GB</small></div>
+            <Meter value={sys?.ram ?? 0} warn={80} crit={92} />
+          </Tile>
+          <Tile icon="hard_drive" label="SSD">
+            <div className="tile-val">{sys?.disk.free_gb ?? '–'}<small>GB frei</small></div>
+            <Meter value={sys?.disk.percent ?? 0} warn={75} crit={90} />
+            <div className="small muted">≈ {sys?.disk.free_gb ? Math.floor(sys.disk.free_gb / 30) : '–'} h Aufnahme</div>
+          </Tile>
+          <Tile icon="lan" label="Netzwerk">
+            <div className="tile-val">{sys ? Math.round(sys.net_in_mbit) : '–'}<small>Mbit/s rein</small></div>
+            <Meter value={((sys?.net_in_mbit ?? 0) / 2500) * 100} />
+            <div className="small muted">raus {sys ? Math.round(sys.net_out_mbit) : '–'} Mbit/s · 2,5 GbE</div>
+          </Tile>
+          <Tile icon="payments" label="Claude heute">
+            <div className="tile-val">{s ? s.cost_today_usd.toFixed(2) : '–'}<small>$ / {s?.budget_usd ?? '–'}</small></div>
+            <Meter value={s && s.budget_usd ? (s.cost_today_usd / s.budget_usd) * 100 : 0} />
+          </Tile>
+
+          <Tile icon="input" label="Eingänge" big>
+            {(s?.inputs.length ?? 0) === 0 && <div className="small muted">MediaMTX meldet keine Eingänge.</div>}
+            {s?.inputs.map((i) => (
+              <div key={i.name} className="input-row">
+                <span className="dot" style={{ color: i.ready ? 'var(--ok)' : 'var(--outline)' }} />
+                <span className="grow">{i.name}</span>
+                <span className="tag">{i.tracks.join(' + ') || '–'}</span>
+                <span className="tag" title="Versatz zur Facecam">{s.offsets_ms[i.name] != null ? `${s.offsets_ms[i.name] > 0 ? '+' : ''}${s.offsets_ms[i.name]} ms` : 'Sync –'}</span>
+              </div>
+            ))}
+            <div className="small muted">Transkript-Verzögerung: {s?.transcript_lag_s != null ? `${s.transcript_lag_s} s` : '–'}</div>
+          </Tile>
+          <Tile icon="pending_actions" label="Aufgaben" big>
+            {(s?.jobs.length ?? 0) === 0 && <div className="small muted">Nichts in Arbeit.</div>}
+            {s?.jobs.slice(0, 5).map((j) => (
+              <div key={j.id} className="list">
+                <div className="row small"><span className="grow">{j.label}</span><span className="tag">{j.kind}</span></div>
+                <Meter value={j.progress * 100} warn={101} crit={101} />
+              </div>
+            ))}
+          </Tile>
+        </div>
+
+        <div className="grid-2">
+          <section className="card">
+            <span className="label">Live-Transkript</span>
+            <div className="ticker" aria-live="off">
+              {[...words].reverse().slice(0, 12).map((w, i) => (
+                <div key={`${w.t0}-${i}`}><span className={`spk${w.speaker !== 'Tobias' ? ' guest' : ''}`}>{w.speaker}</span>{w.text}</div>
+              ))}
+              {words.length === 0 && <div className="muted">Noch kein Text.</div>}
+            </div>
+          </section>
+          <section className="card">
+            <span className="label">Protokoll</span>
+            <div className="log">
+              {events.slice(0, 40).map((e, i) => (
+                <div key={e.id ?? `${e.t}-${i}`} className="row">
+                  <span className="mono">{fmtClock(e.t)}</span>
+                  <span className={e.level === 'warn' ? 'warn' : ''}>{e.text}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}

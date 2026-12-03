@@ -1,0 +1,123 @@
+# ClipIt – Konfiguration des Clip-Directors auf dem Mac Mini
+# Kopieren nach ~/ClipIt/clipit.toml und anpassen. Geheimnisse (API-Keys, Tokens)
+# gehören NICHT in diese Datei, sondern in ~/ClipIt/.env (siehe docs/04-mac-mini.md).
+
+[paths]
+# Hier schreibt MediaMTX die 10-Sekunden-Segmente hin (recordPath in mediamtx.yml)
+recordings = "~/ClipIt/recordings"
+# Arbeitsordner: Clip-Ausschnitte, Untertitel, Zwischenstände
+work = "~/ClipIt/work"
+# Fertige Clips (Zwischenspeicher bis zum Tagesabschluss)
+clips = "~/ClipIt/clips"
+# Ordner „Bereit zum Posten“
+ready = "~/ClipIt/bereit-zum-posten"
+# Archiv auf dem Synology-NAS (per SMB gemountet)
+archive = "/Volumes/ClipIt-Archiv"
+# Datenbank
+db = "~/ClipIt/clipit.db"
+
+[tracks]
+# MediaMTX-Pfadnamen der ISO-Spuren (= Stream-Key in Source Record)
+facecam = "facecam"   # Kamera + dein Mic
+game = "game"         # Game + Game-Audio
+guests = "guests"     # Discord, nur Audio (optional)
+
+[stream]
+# Ab so vielen Sekunden ohne neues Segment gilt ein Stream als beendet
+end_after_s = 90
+# Segmentlänge in MediaMTX (recordSegmentDuration)
+segment_s = 10
+
+[mediamtx]
+api = "http://127.0.0.1:9997"
+
+[transcribe]
+# mlx (Mac Mini), faster (andere Rechner) oder none (nur für Tests)
+backend = "mlx"
+language = "de"
+# Live: schnell, für Sprachbefehl und laufende Auswahl
+live_model = "mlx-community/whisper-small-mlx"
+# Endfassung: für Endabgleich und Untertitel
+final_model = "mlx-community/whisper-large-v3-turbo"
+voice_phrases = ["clip das", "clip that", "das muss ein clip werden"]
+
+[claude]
+# Modelle: günstiges Modell für die laufende Auswahl, starkes für Endabgleich und Moment-Auslöser
+model_live = "claude-haiku-5-5"
+model_final = "claude-sonnet-5-5"
+window_minutes = 8
+interval_minutes = 4
+budget_per_stream = 12
+min_score = 60
+daily_cost_limit_usd = 10.0
+# Sichtprüfung der fertigen Clips mit drei Standbildern
+vision_qa = true
+
+# Preise in US-Dollar pro Million Tokens [Eingabe, Ausgabe] – aktuelle Werte von
+# https://www.anthropic.com/pricing eintragen. Ohne Einträge zählt ClipIt nur Tokens.
+[claude.prices]
+# "claude-haiku-5-5" = [0.0, 0.0]
+# "claude-sonnet-5-5" = [0.0, 0.0]
+
+[moment]
+# Zeitfenster um einen Stream-Deck-Druck / Sprachbefehl
+before_s = 90
+after_s = 30
+voice_cooldown_s = 20
+
+[render]
+width = 1080
+height = 1920
+fps = 60
+# h264_videotoolbox auf dem Mac, libx264 überall sonst
+video_codec = "h264_videotoolbox"
+video_bitrate = "16M"
+audio_bitrate = "192k"
+max_seconds = 60
+target_min_seconds = 20
+target_max_seconds = 45
+game_volume = 0.6
+font = "Space Grotesk"
+caption_size = 72
+
+[resolve]
+# direct: Skript mit Resolves Python-API ausführen; agent: Claude-Agent mit Resolve-MCP-Server
+mode = "direct"
+# Für mode = "agent": Befehl, der den Resolve-MCP-Server startet (siehe docs/08-resolve.md)
+mcp_command = ""
+project_prefix = "ClipIt"
+
+[twitch]
+# Werte stehen in .env: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, TWITCH_REFRESH_TOKEN
+broadcaster_login = "deinkanal"
+poll_clips_s = 60
+
+[obs]
+url = "ws://192.168.0.20:4455"
+# Passwort in .env: OBS_WEBSOCKET_PASSWORD
+sync_media_source = "ClipIt Sync"
+
+[notify]
+# ntfy-Thema; leer = keine Push-Nachrichten
+ntfy_url = "https://ntfy.sh/clipit-ersetze-mich"
+batch_minutes = 15
+
+[server]
+host = "0.0.0.0"
+port = 8080
+# PIN fürs Dashboard; leer = kein Schutz (nur im Heimnetz!)
+pin = "2468"
+# Feste IP oder Name des Mac Mini im LAN (für Links in Push-Nachrichten)
+public_host = "192.168.1.50"
+# Schlüssel für Stream-Deck-Aufrufe: http://<mac>:8080/api/trigger/deck?key=…
+trigger_key = "bitte-aendern"
+
+# Layout-Presets: Ausschnitte als Anteil der Quelle (x, y, Breite, Höhe von 0 bis 1)
+[layouts.default]
+facecam_crop = [0.0, 0.0, 1.0, 1.0]
+game_crop = [0.21875, 0.0, 0.5625, 1.0]
+
+[layouts.sm64]
+match = ["Super Mario 64"]
+facecam_crop = [0.0, 0.0, 1.0, 1.0]
+game_crop = [0.25, 0.05, 0.5, 0.9]

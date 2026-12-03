@@ -1,0 +1,178 @@
+"""Konfiguration: TOML-Datei plus Geheimnisse aus .env / Umgebungsvariablen."""
+from __future__ import annotations
+
+import os
+import tomllib
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+DEFAULT_CONFIG = Path("~/ClipIt/clipit.toml").expanduser()
+
+
+def _expand(p: str) -> Path:
+    return Path(os.path.expandvars(p)).expanduser()
+
+
+class Paths(BaseModel):
+    recordings: str = "~/ClipIt/recordings"
+    work: str = "~/ClipIt/work"
+    clips: str = "~/ClipIt/clips"
+    ready: str = "~/ClipIt/bereit-zum-posten"
+    archive: str = "/Volumes/ClipIt-Archiv"
+    db: str = "~/ClipIt/clipit.db"
+
+    def path(self, name: str) -> Path:
+        return _expand(getattr(self, name))
+
+
+class Tracks(BaseModel):
+    facecam: str = "facecam"
+    game: str = "game"
+    guests: str = "guests"
+
+    def all(self) -> dict[str, str]:
+        return {"facecam": self.facecam, "game": self.game, "guests": self.guests}
+
+
+class StreamCfg(BaseModel):
+    end_after_s: int = 90
+    segment_s: int = 10
+
+
+class MediaMTXCfg(BaseModel):
+    api: str = "http://127.0.0.1:9997"
+
+
+class TranscribeCfg(BaseModel):
+    backend: str = "mlx"
+    language: str = "de"
+    live_model: str = "mlx-community/whisper-small-mlx"
+    final_model: str = "mlx-community/whisper-large-v3-turbo"
+    voice_phrases: list[str] = Field(default_factory=lambda: ["clip das", "clip that"])
+
+
+class ClaudeCfg(BaseModel):
+    model_live: str = "claude-haiku-5-5"
+    model_final: str = "claude-sonnet-5-5"
+    window_minutes: float = 8
+    interval_minutes: float = 4
+    budget_per_stream: int = 12
+    min_score: int = 60
+    daily_cost_limit_usd: float = 10.0
+    vision_qa: bool = True
+    # Preise in US-Dollar pro Million Tokens [Eingabe, Ausgabe], laut anthropic.com/pricing eintragen.
+    # Leer = Tokens werden gezählt, Kosten bleiben 0 und das Tagesbudget greift nicht.
+    prices: dict[str, list[float]] = Field(default_factory=dict)
+
+
+class MomentCfg(BaseModel):
+    before_s: float = 90
+    after_s: float = 30
+    voice_cooldown_s: float = 20
+
+
+class RenderCfg(BaseModel):
+    width: int = 1080
+    height: int = 1920
+    fps: int = 60
+    video_codec: str = "h264_videotoolbox"
+    video_bitrate: str = "16M"
+    audio_bitrate: str = "192k"
+    max_seconds: float = 60
+    target_min_seconds: float = 20
+    target_max_seconds: float = 45
+    game_volume: float = 0.6
+    font: str = "Space Grotesk"
+    caption_size: int = 72
+
+
+class ResolveCfg(BaseModel):
+    mode: str = "direct"
+    mcp_command: str = ""
+    project_prefix: str = "ClipIt"
+
+
+class TwitchCfg(BaseModel):
+    broadcaster_login: str = ""
+    poll_clips_s: int = 60
+
+
+class ObsCfg(BaseModel):
+    url: str = "ws://127.0.0.1:4455"
+    sync_media_source: str = "ClipIt Sync"
+
+
+class NotifyCfg(BaseModel):
+    ntfy_url: str = ""
+    batch_minutes: int = 15
+
+
+class ServerCfg(BaseModel):
+    host: str = "0.0.0.0"
+    port: int = 8080
+    pin: str = ""
+    # Feste LAN-Adresse des Mac Mini, für Links in Push-Nachrichten
+    public_host: str = "clipit.local"
+    # Schlüssel für Stream-Deck- und Skript-Aufrufe ohne PIN-Sitzung (leer = nur PIN/localhost)
+    trigger_key: str = ""
+
+
+class LayoutPreset(BaseModel):
+    # Twitch-Kategorien, bei denen dieses Preset automatisch greift (Teilstring, ohne Groß/klein)
+    match: list[str] = Field(default_factory=list)
+    # Interessensbereich in der Quelle als Anteil (x, y, w, h); der Render schneidet
+    # daraus das passende Seitenverhältnis mittig heraus.
+    facecam_crop: list[float] = Field(default_factory=lambda: [0.0, 0.0, 1.0, 1.0])
+    game_crop: list[float] = Field(default_factory=lambda: [0.0, 0.0, 1.0, 1.0])
+
+
+class Settings(BaseModel):
+    paths: Paths = Paths()
+    tracks: Tracks = Tracks()
+    stream: StreamCfg = StreamCfg()
+    mediamtx: MediaMTXCfg = MediaMTXCfg()
+    transcribe: TranscribeCfg = TranscribeCfg()
+    claude: ClaudeCfg = ClaudeCfg()
+    moment: MomentCfg = MomentCfg()
+    render: RenderCfg = RenderCfg()
+    resolve: ResolveCfg = ResolveCfg()
+    twitch: TwitchCfg = TwitchCfg()
+    obs: ObsCfg = ObsCfg()
+    notify: NotifyCfg = NotifyCfg()
+    server: ServerCfg = ServerCfg()
+    layouts: dict[str, LayoutPreset] = Field(default_factory=lambda: {"default": LayoutPreset()})
+
+    def layout(self, name: str | None) -> LayoutPreset:
+        return self.layouts.get(name or "default") or self.layouts.get("default") or LayoutPreset()
+
+    def ensure_dirs(self) -> None:
+        for name in ("recordings", "work", "clips", "ready"):
+            self.paths.path(name).mkdir(parents=True, exist_ok=True)
+        self.paths.path("db").parent.mkdir(parents=True, exist_ok=True)
+
+
+def load_env(path: Path) -> None:
+    """Minimaler .env-Leser: KEY=VALUE pro Zeile, überschreibt keine gesetzten Variablen."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def load(path: str | Path | None = None) -> Settings:
+    p = Path(path).expanduser() if path else Path(os.environ.get("CLIPIT_CONFIG", DEFAULT_CONFIG)).expanduser()
+    load_env(p.parent / ".env")
+    if not p.exists():
+        return Settings()
+    with p.open("rb") as fh:
+        data = tomllib.load(fh)
+    return Settings.model_validate(data)
+
+
+def secret(name: str) -> str:
+    return os.environ.get(name, "")

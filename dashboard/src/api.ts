@@ -1,0 +1,143 @@
+// Typen und Zugriffe auf die ClipIt-API (director/src/clipit/api/app.py)
+
+export type Status = 'pending' | 'rendering' | 'ready' | 'failed' | 'approved' | 'rejected' | 'published';
+export type Source = 'auto' | 'final' | 'deck' | 'voice' | 'viewer' | 'manual';
+export type Layout = 'split' | 'facecam' | 'game';
+
+export interface Range { start: number; end: number }
+export interface CaptionWord { t0: number; t1: number; text: string; speaker: string }
+export interface Word extends CaptionWord { track: string; prob: number }
+export interface Signal { t: number; kind: string; value: number; note: string }
+
+export interface Clip {
+  id: string;
+  stream_id: string;
+  version: number;
+  source: Source;
+  status: Status;
+  created_at: number;
+  main: Range;
+  cold_open: Range | null;
+  layout: Layout;
+  preset: string;
+  facecam_crop: number[] | null;
+  game_crop: number[] | null;
+  title: string;
+  hook_text: string;
+  score: number;
+  reason: string;
+  captions: CaptionWord[];
+  captions_enabled: boolean;
+  speaker_colors: boolean;
+  output: string | null;
+  thumbnail: string | null;
+  qa: { ok?: boolean; issues?: string[]; warnings?: string[]; duration?: number; lufs?: number | null };
+  reject_reason: string | null;
+  edited_in_resolve: boolean;
+}
+
+export interface Job { id: number; kind: string; label: string; status: string; progress: number; error: string }
+export interface Input { name: string; ready: boolean; tracks: string[]; bytes: number; since: string | null }
+
+export interface StatusData {
+  t: number;
+  stage: string;
+  stream: { id: string; day: string; started: number; ended: number | null; game: string; preset: string } | null;
+  system: {
+    cpu: number; ram: number; ram_used_gb: number; ram_total_gb: number;
+    disk: { used_gb?: number; free_gb?: number; percent?: number };
+    gpu?: number; temp?: number; power_w?: number; net_in_mbit: number; net_out_mbit: number;
+  };
+  inputs: Input[];
+  offsets_ms: Record<string, number>;
+  transcript_lag_s: number | null;
+  render_queue: number;
+  jobs: Job[];
+  clips: Record<Status, number>;
+  review_open: number;
+  cost_today_usd: number;
+  budget_usd: number;
+  obs: boolean;
+  twitch: boolean;
+  moments_waiting: number;
+}
+
+export interface EventItem { id?: number; t: number; level: string; text: string }
+
+export interface StreamRow {
+  id: string; day: string; started: number; ended: number | null; game: string; preset: string; archived: number;
+  clips: number; approved: number; open: number;
+}
+
+export class AuthError extends Error {}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+    ...init,
+  });
+  if (res.status === 401) throw new AuthError('PIN erforderlich');
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = (await res.json()).detail ?? msg; } catch { /* leer */ }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+const post = <T>(path: string, body?: unknown) =>
+  req<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+
+export const api = {
+  health: () => req<{ ok: boolean; pin: boolean }>('/api/health'),
+  session: () => req<{ ok: boolean }>('/api/session'),
+  login: (pin: string) => post<{ ok: boolean }>('/api/login', { pin }),
+  status: () => req<StatusData>('/api/status'),
+  events: () => req<EventItem[]>('/api/events'),
+  clips: (q: { status?: Status[]; day?: string; stream?: string } = {}) => {
+    const p = new URLSearchParams();
+    if (q.status?.length) p.set('status', q.status.join(','));
+    if (q.day) p.set('day', q.day);
+    if (q.stream) p.set('stream', q.stream);
+    return req<Clip[]>(`/api/clips?${p}`);
+  },
+  clip: (id: string) => req<Clip>(`/api/clips/${id}`),
+  update: (id: string, changes: Partial<Clip>) =>
+    req<Clip>(`/api/clips/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+  approve: (id: string) => post<Clip>(`/api/clips/${id}/approve`),
+  reject: (id: string, reason = '') => post<Clip>(`/api/clips/${id}/reject`, { reason }),
+  rerender: (id: string) => post<Clip>(`/api/clips/${id}/rerender`),
+  resolve: (id: string, render = false) => post<{ timeline?: string }>(`/api/clips/${id}/resolve?render=${render}`),
+  context: (id: string) => req<{ t0: number; t1: number; words: Word[]; signals: Signal[] }>(`/api/clips/${id}/context`),
+  trigger: () => post<{ ok: boolean }>('/api/trigger/manual'),
+  streams: () => req<StreamRow[]>('/api/streams'),
+  archive: (id: string, force = false) => post<{ path: string }>(`/api/streams/${id}/archive?force=${force}`),
+  finalPass: (id: string) => post<{ ok: boolean }>(`/api/streams/${id}/final`),
+  endStream: (id: string) => post<{ ok: boolean }>(`/api/streams/${id}/end`),
+  config: () => req<Record<string, unknown>>('/api/config'),
+};
+
+export const clipVideo = (c: Clip) => `/media/clip/${c.id}?v=${c.version}`;
+export const clipThumb = (c: Clip) => `/media/thumb/${c.id}?v=${c.version}`;
+export const sourceVideo = (c: Clip) => `/api/clips/${c.id}/source.mp4`;
+
+export const dur = (c: Clip) =>
+  (c.cold_open ? c.cold_open.end - c.cold_open.start : 0) + (c.main.end - c.main.start);
+
+export const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+export const fmtClock = (t: number) => new Date(t * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+export const SOURCE_LABEL: Record<Source, { label: string; icon: string }> = {
+  auto: { label: 'Automatisch', icon: 'auto_awesome' },
+  final: { label: 'Endabgleich', icon: 'flag' },
+  deck: { label: 'Stream Deck', icon: 'keyboard' },
+  voice: { label: 'Sprachbefehl', icon: 'mic' },
+  viewer: { label: 'Zuschauer-Clip', icon: 'group' },
+  manual: { label: 'Manuell', icon: 'touch_app' },
+};
+
+export const STATUS_LABEL: Record<Status, string> = {
+  pending: 'Wartet', rendering: 'Rendert', ready: 'Zum Review', failed: 'Fehler',
+  approved: 'Freigegeben', rejected: 'Abgelehnt', published: 'Veröffentlicht',
+};

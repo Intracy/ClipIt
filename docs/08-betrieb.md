@@ -1,0 +1,61 @@
+# Betrieb
+
+## Ein Streamtag
+
+| Wann | Was passiert | Was du tust |
+|---|---|---|
+| OBS startet den Stream | ISO-Spuren laufen an, nach ~8 s Sync-Blitz, Twitch-Kategorie → Layout-Preset | nichts |
+| Während des Streams | Transkript läuft mit, alle 4 min sucht Claude Highlights, Auslöser werden sofort verarbeitet | bei Bedarf Stream-Deck-Knopf oder „Clip das“ |
+| Neue Clips | Push aufs iPhone (gebündelt alle 15 min) | wenn du magst, im Feed wischen |
+| 90 s nach Streamende | Endabgleich: sauberes Transkript, Untertitel neu, zweite Auswahl über den ganzen Stream | – |
+| Danach | Push „Stream ausgewertet“ | Review am iPhone, MacBook oder Mac Mini |
+| Alle Clips entschieden | Archiv aufs NAS (stündlich geprüft, ab dem Folgetag) | nichts |
+
+Freigegebene Clips liegen in `~/ClipIt/bereit-zum-posten/<Datum>/` mit einer Textdatei für Titel und Hook.
+
+## Review
+
+- **Kiosk (Mac Mini)**: Live-Ansicht mit Auslastung, Eingängen, Transkript, Protokoll. Review per Maus und Tastatur.
+- **MacBook**: Review-Raster; Tastatur im Clip-Dialog: <kbd>A</kbd> freigeben, <kbd>R</kbd> ablehnen, <kbd>E</kbd> bearbeiten, <kbd>Esc</kbd> schließen.
+  Im Editor: <kbd>I</kbd>/<kbd>O</kbd> setzen Ein- und Ausstieg an der Abspielposition, <kbd>Leertaste</kbd> spielt ab.
+- **iPhone**: Feed (`/#/feed`): rechts wischen = posten, links = ablehnen mit Grund, hoch = später. Tippen schaltet den Ton.
+
+Ablehnungsgründe und Freigaben gehen als Beispiele in jede neue Auswahl ein – Claude lernt deinen Geschmack.
+
+## Kosten im Blick
+
+Das Dashboard zeigt die Claude-Kosten des Tages. `[claude] daily_cost_limit_usd` stoppt automatische Auswahl und
+Sichtprüfung, sobald das Limit erreicht ist; Stream-Deck-Momente werden dann mit einem Standardfenster (30 s vor bis 5 s nach
+dem Druck) trotzdem gerendert. Damit das greift, Preise unter `[claude.prices]` eintragen.
+
+## Befehle
+
+```bash
+clipit doctor                 # Umgebung prüfen
+clipit ingest                 # vorhandene Segmente einlesen (nach Neustart passiert das automatisch)
+clipit render <clip-id>       # Clip neu rendern
+clipit final <stream-id>      # Endabgleich erneut
+clipit archive <stream-id>    # archivieren (--force auch mit offenen Clips)
+clipit resolve <clip-id>      # Timeline in Resolve öffnen
+clipit sync-clip <datei>      # Sync-Clip für OBS erzeugen
+```
+
+Logs: `~/ClipIt/logs/`. Dienste neu starten: `launchctl kickstart -k gui/$UID/de.uemedia.clipit`.
+
+## Fehlersuche
+
+| Symptom | Ursache und Lösung |
+|---|---|
+| Eingang bleibt grau | OBS streamt nicht, falscher Key/Passwort, Firewall. `tail -f ~/ClipIt/logs/mediamtx.log` zeigt abgelehnte Verbindungen. |
+| „Sync-Signal nicht gefunden“ | Medienquelle „ClipIt Sync“ fehlt in einer ISO-Szene oder liegt nicht auf Spur 2–4. In OBS neu starten; ClipIt misst beim nächsten Stream erneut. Ohne Sync laufen Spuren auf Wanduhr (meist < 100 ms Versatz). |
+| Transkript-Verzögerung wächst | Mac überlastet. `live_model` auf `mlx-community/whisper-base-mlx` stellen oder Gäste-Spur abschalten. |
+| Clip „Fehler: Spur fehlt“ | Eine ISO-Spur ist mitten im Stream abgebrochen. Im Editor Layout auf „Nur Facecam“ stellen und neu rendern. |
+| Untertitel in falscher Schrift | `scripts/fetch-fonts.sh`, dann neu rendern. |
+| „Resolve läuft nicht oder externe Skriptsteuerung ist aus“ | Resolve Studio starten, Einstellung *Externe Skriptsteuerung: Lokal*. |
+| Archiv meldet „nicht eingehängt“ | SMB-Freigabe im Finder verbinden. |
+| SSD voll | Dashboard zeigt freie Stunden. Alte Streams entscheiden und archivieren; im Notfall `clipit archive <id> --force`. |
+
+## Datensicherung
+
+Die Datenbank `~/ClipIt/clipit.db` enthält Transkripte, Signale und Rezepte. Beim Archivieren landet pro Stream
+eine vollständige Kopie als `stream.json` auf dem NAS. Für Time Machine: `~/ClipIt/recordings` und `~/ClipIt/work` ausschließen.

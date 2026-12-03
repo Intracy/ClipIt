@@ -1,0 +1,27 @@
+# Geheimnisse
+.env
+*.env
+!config/env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Dashboard
+dashboard/node_modules/
+dashboard/dist/
+
+# Laufzeitdaten (gehören nach ~/ClipIt, nie ins Repo)
+*.db
+*.db-wal
+*.db-shm
+recordings/
+work/
+clips/
+logs/
+
+.DS_Store
