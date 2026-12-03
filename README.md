@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Intracy/clipit/actions/workflows/ci.yml"><img src="https://github.com/Intracy/clipit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/Intracy/ClipIt/actions/workflows/ci.yml"><img src="https://github.com/Intracy/ClipIt/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Python-3.12-b794ff?logo=python&logoColor=white&labelColor=13101c" alt="Python 3.12">
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-b794ff?logo=apple&logoColor=white&labelColor=13101c" alt="macOS">
   <img src="https://img.shields.io/badge/OBS-Source%20Record-3de0e8?logo=obsstudio&logoColor=white&labelColor=13101c" alt="OBS">
@@ -165,7 +165,7 @@ Details und Entscheidungen: [docs/01-architektur.md](docs/01-architektur.md)
 ### 1 · Mac Mini installieren
 
 ```bash
-git clone https://github.com/Intracy/clipit.git ~/ClipIt-src
+git clone https://github.com/Intracy/ClipIt.git ~/ClipIt-src
 ~/ClipIt-src/scripts/install-macmini.sh
 ```
 
