@@ -263,9 +263,18 @@ class Director:
         t0, t1 = anchor - self.cfg.moment.before_s, anchor + self.cfg.moment.after_s
         st = self.db.get_stream(sid)
         cands: list[Candidate] = []
+        extra_reason = ""
         try:
             words = self.db.words(sid, t0, t1)
-            task = prompts.MOMENT_TASK.format(t=prompts.fmt_t(anchor - st["started"]), quelle=m.note or m.kind)
+            if m.kind == "viewer_clip":
+                creator, title, exact, url = (m.note.split(" twitch-clip:")[0].split("|") + ["", "", "", ""])[:4]
+                task = prompts.VIEWER_TASK.format(creator=creator, titel=title, a=prompts.fmt_t(m.t - st["started"]),
+                                                  b=prompts.fmt_t(anchor - st["started"]),
+                                                  genau="" if exact == "genau" else " (Lage geschätzt, ±5 s)")
+                ids = " ".join(f"twitch-clip:{x.split()[0]}" for x in m.note.split("twitch-clip:")[1:])
+                extra_reason = f"Zuschauer-Clip von {creator}: „{title}“ {url} {ids} "
+            else:
+                task = prompts.MOMENT_TASK.format(t=prompts.fmt_t(anchor - st["started"]), quelle=m.note or m.kind)
             cands = await asyncio.to_thread(self.selector.candidates, task, words, self.db.signals(sid, t0, t1),
                                             st["started"], source, self.cfg.claude.model_live,
                                             self.db.feedback_examples(), st["game"])
@@ -278,6 +287,8 @@ class Director:
                                score=50, reason="Standardfenster ohne KI-Auswahl", source=source)]
         for c in cands[:1]:
             c.source = source
+            if extra_reason:
+                c.reason = f"{extra_reason}· {c.reason}"
             await self.create_clip(sid, c)
 
     async def handle_chat_moment(self, sid: str, m: Signal) -> None:
@@ -319,7 +330,8 @@ class Director:
             await self.log(f"Twitch-Anmeldung fehlgeschlagen: {e}", "warn")
             return
         self.twitch = tw
-        seen: set[float] = set()
+        seen: set[str] = {r.reason.split("twitch-clip:")[1].split()[0] for r in self.db.clips()
+                          if "twitch-clip:" in r.reason}
 
         async def on_signal(sig: Signal) -> None:
             sid = self.sid()
@@ -335,22 +347,55 @@ class Director:
 
             self.chat_meter = ChatMeter(self.cfg.chat)
         asyncio.create_task(tw.eventsub(on_signal, self.stop, self.chat_meter))
+        twitch_started: float | None = None
         while not self.stop.is_set():
-            sid = self.sid()
-            if sid:
-                st = self.db.get_stream(sid)
+            st = self.clip_watch_stream()
+            if st:
+                sid = st["id"]
                 try:
-                    if not st["game"]:
-                        game = await tw.game()
-                        preset = self.preset_for(game)
-                        self.db.set_stream_game(sid, game, preset)
-                    for c in await tw.clips_since(st["started"]):
-                        if c.t not in seen:
-                            seen.add(c.t)
-                            await self.add_moment(c, sid)
+                    if self.sid() == sid:
+                        twitch_started = await tw.stream_started() or twitch_started
+                        if not st["game"]:
+                            game = await tw.game()
+                            self.db.set_stream_game(sid, game, self.preset_for(game))
+                    for c in await tw.clips_since(st["started"] - 60, twitch_started, self.cfg.twitch.latency_s):
+                        if c["id"] in seen:
+                            continue
+                        seen.add(c["id"])
+                        await self.add_viewer_clip(sid, c)
                 except Exception as e:  # noqa: BLE001
                     log.warning("Twitch: %s", e)
             await asyncio.sleep(self.cfg.twitch.poll_clips_s)
+
+    def clip_watch_stream(self):
+        """Laufender Stream oder der letzte, solange er jünger als clips_after_end_h und nicht archiviert ist."""
+        rows = self.db.streams()
+        if not rows:
+            return None
+        st = rows[0]
+        if st["ended"] is None:
+            return st
+        if not st["archived"] and time.time() - st["ended"] < self.cfg.twitch.clips_after_end_h * 3600:
+            return st
+        return None
+
+    async def add_viewer_clip(self, sid: str, c: dict) -> None:
+        """Zuschauer-Clip: als Moment vormerken. Mehrere Clips vom selben Moment werden zusammengefasst."""
+        for r in self.db.clips(stream_id=sid):
+            if r.source == Source.viewer and Candidate(start=r.main.start, end=r.main.end).overlap(
+                    Candidate(start=c["start"], end=c["end"])) > 0.3:
+                r.reason += f" · auch geclippt von {c['creator']} twitch-clip:{c['id']} "
+                r.score = min(100, r.score + 5)
+                self.db.save_clip(r)
+                await self.log(f"Zuschauer-Clip von {c['creator']} passt zu „{r.title}“ – zusammengefasst")
+                return
+        for m in self.moments:
+            if m.kind == "viewer_clip" and abs(m.t - c["start"]) < 20:
+                m.note += f" | auch {c['creator']} twitch-clip:{c['id']}"
+                return
+        note = (f"{c['creator']}|{c['title']}|{'genau' if c['exact'] else 'geschätzt'}|{c['url']}"
+                f" twitch-clip:{c['id']}")
+        await self.add_moment(Signal(t=c["start"], kind="viewer_clip", value=c["end"] - c["start"], note=note[:400]), sid)
 
     def preset_for(self, game: str) -> str:
         g = game.lower()

@@ -34,6 +34,12 @@ MOMENT_TASK = """Der Streamer hat bei [{t}] ausdrücklich einen Moment markiert 
 Er drückt meist ein paar Sekunden NACH dem Höhepunkt. Suche rückwärts den Beginn der Situation
 und vorwärts das Ende der Reaktion. Gib genau EINEN Kandidaten zurück, auch wenn er schwach ist."""
 
+VIEWER_TASK = """Ein Zuschauer ({creator}) hat auf Twitch einen Clip erstellt: [{a}] bis [{b}], Titel „{titel}“{genau}.
+Zuschauer-Clips sind ein starkes Zeichen, dass hier etwas passiert ist, aber sie sind fast nie gut geschnitten:
+oft zu früh begonnen, ohne Hook, mit abgeschnittener Pointe oder Nachlauf. Schneide den Moment neu aus dem
+Transkript: Einstieg dort, wo die Situation verständlich beginnt, Ende nach der Reaktion, mit Hook bzw. Cold Open.
+Der Titel des Zuschauers verrät oft, worum es geht. Gib genau EINEN Kandidaten zurück."""
+
 CHAT_TASK = """Der Chat ist um [{t}] plötzlich explodiert: {notiz}.
 Der Chat reagiert mit 5–15 s Verzögerung; der Auslöser liegt also kurz VOR diesem Zeitpunkt.
 Finde im Transkript und in den Signalen, was die Reaktion ausgelöst hat (Gag, Fail, krasser Spielmoment,

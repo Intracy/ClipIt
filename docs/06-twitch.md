@@ -39,7 +39,22 @@ poll_clips_s = 60
 
 Neu starten, dann zeigt das Dashboard unter *Stream* „Twitch verbunden“.
 
-## 4. Chat-Reaktionen
+## 4. Zuschauer-Clips neu schneiden
+
+ClipIt fragt jede Minute die Twitch-API nach neuen Clips aus deinem Kanal (`Get Clips`) – während des Streams und
+bis 24 h danach, damit auch Clips aus dem VOD ankommen. Für jeden Clip:
+
+1. **Lage bestimmen:** Twitch nennt den Versatz im Stream (`vod_offset`). Zusammen mit der Twitch-Startzeit ergibt das
+   den Zeitpunkt auf ClipIts eigener Zeitachse. Fehlt der Versatz noch (kommt bei Twitch manchmal verspätet), schätzt
+   ClipIt aus Erstellzeit, Clip-Länge und Stream-Latenz (`[twitch] latency_s`, Standard 4 s).
+2. **Neu schneiden:** Claude bekommt Zeitraum, Titel und Ersteller des Zuschauer-Clips plus dein Transkript davor und
+   danach und schneidet den Moment neu – mit verständlichem Einstieg, Pointe, Hook bzw. Cold Open.
+3. **Rendern aus deinen Spuren:** Der neue Clip entsteht aus den eigenen ISO-Spuren in voller Qualität und 9:16 –
+   nicht aus dem Twitch-Clip (der ist 16:9, mit Overlays und neu komprimiert).
+4. **Zusammenfassen:** Clippen mehrere Zuschauer denselben Moment, bleibt es ein Clip; jeder weitere Zuschauer-Clip
+   hebt seinen Score etwas an. Im Review führt ein Link zum Original auf Twitch.
+
+## 5. Chat-Reaktionen
 
 ClipIt liest den Chat mit (Inhalte werden nicht gespeichert) und ordnet jede Nachricht einer Stimmung zu:
 

@@ -83,14 +83,29 @@ class Twitch:
             log.warning("Stream-Marker fehlgeschlagen: %s", e)
             return None
 
-    async def clips_since(self, since: float) -> list[Signal]:
-        """Zuschauer-Clips seit `since`. Ein Twitch-Clip endet etwa beim Erstellzeitpunkt."""
+    async def stream_started(self) -> float | None:
+        """Startzeit des laufenden Twitch-Streams (für vod_offset), None wenn offline."""
+        data = await self._req("GET", "/streams", params={"user_id": self.user_id})
+        items = data.get("data") or []
+        return _ts(items[0]["started_at"]) if items else None
+
+    async def clips_since(self, since: float, twitch_started: float | None = None, latency_s: float = 4.0) -> list[dict]:
+        """Zuschauer-Clips seit `since` mit ihrer Lage auf der Wanduhr des Mac Mini.
+
+        Genau: `vod_offset` (Sekunden ab Twitch-Streamstart, sobald Twitch den VOD-Bezug kennt).
+        Sonst geschätzt: Ein Clip endet etwa beim Erstellzeitpunkt minus Stream-Latenz.
+        """
         data = await self._req("GET", "/clips", params={"broadcaster_id": self.user_id, "started_at": _iso(since), "first": 50})
         out = []
         for c in data.get("data", []):
-            end = _ts(c["created_at"])
-            dur = float(c.get("duration", 30))
-            out.append(Signal(t=end - dur, kind="viewer_clip", value=dur, note=f'{c.get("creator_name", "")}: {c.get("title", "")}'[:200]))
+            dur = float(c.get("duration") or 30)
+            offset = c.get("vod_offset")
+            if offset is not None and twitch_started:
+                start, exact = twitch_started + float(offset), True
+            else:
+                start, exact = _ts(c["created_at"]) - latency_s - dur, False
+            out.append({"id": c["id"], "start": start, "end": start + dur, "exact": exact, "title": c.get("title", ""),
+                        "creator": c.get("creator_name", ""), "views": c.get("view_count", 0), "url": c.get("url", "")})
         return out
 
     async def eventsub(self, on_signal: Callable[[Signal], Awaitable[None]], stop: asyncio.Event, meter=None) -> None:

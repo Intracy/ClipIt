@@ -57,7 +57,7 @@ Alle paar Minuten sucht Claude Momente mit Hook, Pointe und Kontext – 20–45 
 <td valign="top">
 
 ### ✂️ Vier Auslöser
-**Stream-Deck-Knopf** (setzt auch einen Twitch-Marker), **„Clip das“** per Stimme, **Zuschauer-Clips** und **Chat-Ausbrüche**: Lacht der Chat plötzlich mit KEKW-Wellen oder eskaliert mit Pog, sucht Claude, was gerade passiert ist.
+**Stream-Deck-Knopf** (setzt auch einen Twitch-Marker), **„Clip das“** per Stimme, **Zuschauer-Clips** (von Claude aus deinen eigenen Spuren neu geschnitten) und **Chat-Ausbrüche**: Lacht der Chat plötzlich mit KEKW-Wellen oder eskaliert mit Pog, sucht Claude, was gerade passiert ist.
 
 </td>
 <td valign="top">

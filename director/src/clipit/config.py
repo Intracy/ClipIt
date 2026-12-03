@@ -96,6 +96,10 @@ class ResolveCfg(BaseModel):
 class TwitchCfg(BaseModel):
     broadcaster_login: str = ""
     poll_clips_s: int = 60
+    # Verzögerung zwischen Mac-Aufnahme und dem, was Zuschauer sehen (für Clips ohne vod_offset)
+    latency_s: float = 4.0
+    # Auch nach Streamende noch nach Zuschauer-Clips (z. B. aus dem VOD) suchen, so viele Stunden
+    clips_after_end_h: float = 24.0
 
 
 def _default_emotes() -> dict[str, list[str]]:

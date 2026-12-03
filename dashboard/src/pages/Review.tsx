@@ -62,6 +62,19 @@ export function ReviewPage() {
   );
 }
 
+// Begründung ohne interne Kennungen; Twitch-Clip-Links werden klickbar
+function Reason({ text }: { text: string }) {
+  const clean = text.replace(/\s*twitch-clip:\S+/g, '').replace(/\s{2,}/g, ' ').trim();
+  const parts = clean.split(/(https:\/\/\S+)/g);
+  return (
+    <div className="muted">
+      {parts.map((p, i) => (p.startsWith('https://')
+        ? <a key={i} href={p} target="_blank" rel="noreferrer">Original auf Twitch</a>
+        : <span key={i}>{p}</span>))}
+    </div>
+  );
+}
+
 export function ClipDialog({ clip, onClose }: { clip: Clip; onClose: () => void }) {
   const snack = useSnack();
   const [c, setC] = useState(clip);
@@ -106,7 +119,7 @@ export function ClipDialog({ clip, onClose }: { clip: Clip; onClose: () => void 
               {c.qa.lufs != null && <span className="tag">{c.qa.lufs.toFixed(1)} LUFS</span>}
             </div>
             {c.hook_text && <div><span className="label">Hook</span><div>{c.hook_text}</div></div>}
-            {c.reason && <div><span className="label">Warum dieser Clip</span><div className="muted">{c.reason}</div></div>}
+            {c.reason && <div><span className="label">Warum dieser Clip</span><Reason text={c.reason} /></div>}
             {((c.qa.issues?.length ?? 0) + (c.qa.warnings?.length ?? 0)) > 0 && (
               <div className="warnings">
                 {c.qa.issues?.map((w) => <div key={w} className="issue"><span className="ms">error</span>{w}</div>)}

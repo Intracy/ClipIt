@@ -91,6 +91,10 @@ project_prefix = "ClipIt"
 # Werte stehen in .env: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, TWITCH_REFRESH_TOKEN
 broadcaster_login = "deinkanal"
 poll_clips_s = 60
+# Verzögerung Mac-Aufnahme → Zuschauer (für Clips ohne vod_offset)
+latency_s = 4.0
+# Auch nach Streamende noch Zuschauer-Clips (z. B. aus dem VOD) holen, so viele Stunden
+clips_after_end_h = 24
 
 [chat]
 # Chat-Reaktionen auswerten: Emotes/Wörter nach Stimmung, Ausbrüche als Clip-Auslöser
