@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#241f33"/><stop offset="1" stop-color="#0e0c14"/></linearGradient>
+  <linearGradient id="stroke" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4bfff"/><stop offset="1" stop-color="#8f5cff"/></linearGradient>
+  <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#b794ff" stroke-opacity=".07" stroke-width="1"/></pattern>
+  <radialGradient id="halo" cx=".22" cy=".5" r=".6"><stop offset="0" stop-color="#3d1a78" stop-opacity=".55"/><stop offset="1" stop-color="#07060b" stop-opacity="0"/></radialGradient>
+</defs><rect width="128" height="128" rx="28" fill="#07060b"/><g transform="translate(32.5,8)">
+  <rect x="3.08" y="3.08" width="56.84" height="105.84" rx="14.56" fill="url(#bg)" stroke="url(#stroke)" stroke-width="6.16" />
+  <path d="M22.68 29.12 L44.099999999999994 44.800000000000004 L22.68 60.480000000000004 Z" fill="#3de0e8" stroke="#3de0e8" stroke-width="2.4640000000000004" stroke-linejoin="round"/>
+  <rect x="10.08" y="73.92" width="12.600000000000001" height="8.4" rx="4.2" fill="#ece8f5" opacity=".9"/>
+  <rect x="25.200000000000003" y="73.92" width="27.72" height="8.4" rx="4.2" fill="#b794ff"/>
+  <rect x="10.08" y="86.24000000000001" width="31.5" height="8.4" rx="4.2" fill="#ece8f5" opacity=".45"/>
+</g></svg>

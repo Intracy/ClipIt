@@ -23,6 +23,18 @@ function Tile({ icon, label, children, big }: { icon: string; label: string; chi
   );
 }
 
+// Wörter zu Zeilen pro Sprecher zusammenfassen (neue Zeile bei Sprecherwechsel oder Pause > 1,2 s)
+function transcriptLines(words: { t0: number; t1: number; text: string; speaker: string }[]) {
+  const lines: { t: number; speaker: string; text: string; end: number }[] = [];
+  for (const w of words) {
+    const last = lines[lines.length - 1];
+    if (last && last.speaker === w.speaker && w.t0 - last.end < 1.2 && last.text.length < 90) {
+      last.text += ` ${w.text}`; last.end = w.t1;
+    } else lines.push({ t: w.t0, speaker: w.speaker, text: w.text, end: w.t1 });
+  }
+  return lines;
+}
+
 export function LivePage() {
   const { status: s, events, words, connected } = useLive();
   const snack = useSnack();
@@ -132,8 +144,8 @@ export function LivePage() {
           <section className="card">
             <span className="label">Live-Transkript</span>
             <div className="ticker" aria-live="off">
-              {[...words].reverse().slice(0, 12).map((w, i) => (
-                <div key={`${w.t0}-${i}`}><span className={`spk${w.speaker !== 'Tobias' ? ' guest' : ''}`}>{w.speaker}</span>{w.text}</div>
+              {transcriptLines(words).reverse().slice(0, 8).map((l) => (
+                <div key={l.t}><span className={`spk${l.speaker !== 'Tobias' ? ' guest' : ''}`}>{l.speaker}</span>{l.text}</div>
               ))}
               {words.length === 0 && <div className="muted">Noch kein Text.</div>}
             </div>
