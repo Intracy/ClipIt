@@ -1,7 +1,7 @@
 // Typen und Zugriffe auf die ClipIt-API (director/src/clipit/api/app.py)
 
 export type Status = 'pending' | 'rendering' | 'ready' | 'failed' | 'approved' | 'rejected' | 'published';
-export type Source = 'auto' | 'final' | 'deck' | 'voice' | 'viewer' | 'manual';
+export type Source = 'auto' | 'final' | 'deck' | 'voice' | 'viewer' | 'chat' | 'manual';
 export type Layout = 'split' | 'facecam' | 'game';
 
 export interface Range { start: number; end: number }
@@ -60,6 +60,7 @@ export interface StatusData {
   obs: boolean;
   twitch: boolean;
   moments_waiting: number;
+  chat: { rate: number; ratio: number; baseline_per_min: number; moods: Record<string, number>; top: string[] } | null;
 }
 
 export interface EventItem { id?: number; t: number; level: string; text: string }
@@ -134,6 +135,7 @@ export const SOURCE_LABEL: Record<Source, { label: string; icon: string }> = {
   deck: { label: 'Stream Deck', icon: 'keyboard' },
   voice: { label: 'Sprachbefehl', icon: 'mic' },
   viewer: { label: 'Zuschauer-Clip', icon: 'group' },
+  chat: { label: 'Chat-Ausbruch', icon: 'forum' },
   manual: { label: 'Manuell', icon: 'touch_app' },
 };
 

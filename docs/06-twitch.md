@@ -38,3 +38,28 @@ poll_clips_s = 60
 ```
 
 Neu starten, dann zeigt das Dashboard unter *Stream* „Twitch verbunden“.
+
+## 4. Chat-Reaktionen
+
+ClipIt liest den Chat mit (Inhalte werden nicht gespeichert) und ordnet jede Nachricht einer Stimmung zu:
+
+| Stimmung | Beispiele |
+|---|---|
+| 😂 Lachen | LUL, KEKW, OMEGALUL, ICANT, pepeLaugh, „hahaha“, „xD“, 😂 🤣 💀 |
+| 🔥 Wow/Hype | PogChamp, Pog, POGGERS, WOW, OMG, Clap, GG, „krass“, 🔥 🤯 |
+| 😬 Spannung | monkaS, monkaW, 😱 👀 |
+| 💀 Fail | F, Sadge, NotLikeThis, RIP, 😭 |
+
+Twitch-Emotes erkennt ClipIt direkt, 7TV/BTTV/FFZ-Emotes über ihren Namen im Text. **Eigene Kanal-Emotes** in
+`clipit.toml` unter `[chat.emotes]` ergänzen.
+
+Alle 5 Sekunden entstehen daraus Signale, die Claude bei jeder Auswahl sieht (z. B. „Chat LACHT (64 %: KEKW×9)“).
+Zusätzlich gibt es einen eigenen **Auslöser**:
+
+- **Ausbruch**: mindestens 3× so viele Nachrichten wie im gleitenden Mittel und mindestens 8 im Fenster, oder
+- **Welle**: viele gleichgerichtete Reaktionen (Lachen, Wow …), auch wenn der Chat insgesamt nicht schneller wird.
+
+Der Chat reagiert mit Stream-Latenz plus Reaktionszeit verzögert, deshalb setzt ClipIt den Anker 10 s vor den Ausbruch
+und lässt Claude im Transkript die Ursache suchen. Anders als beim Stream-Deck-Knopf darf Claude hier ablehnen, wenn der
+Moment als Short nicht trägt; Chat-Clips zählen zum automatischen Budget. Höchstens ein Chat-Auslöser alle 90 s.
+Alle Schwellen stehen unter `[chat]` in `clipit.toml`; `trigger = false` macht den Chat zum reinen Signal.

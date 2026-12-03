@@ -18,6 +18,7 @@ class Source(str, Enum):
     deck = "deck"          # Stream-Deck-Knopf
     voice = "voice"        # Sprachbefehl „Clip das“
     viewer = "viewer"      # Zuschauer-Clip auf Twitch
+    chat = "chat"          # Chat-Ausbruch (Emote-Welle, plötzlich viel los)
     manual = "manual"      # Dashboard
 
 
@@ -48,7 +49,7 @@ class Word(BaseModel):
 
 class Signal(BaseModel):
     t: float
-    kind: str              # loud_mic, loud_game, chat_rate, event, scene, deck, voice, viewer_clip
+    kind: str              # loud_mic, loud_game, chat_rate, chat_laugh/hype/tension/fail, chat_spike, event, scene, deck, voice, viewer_clip
     value: float = 0.0
     note: str = ""
 

@@ -98,6 +98,38 @@ class TwitchCfg(BaseModel):
     poll_clips_s: int = 60
 
 
+def _default_emotes() -> dict[str, list[str]]:
+    return {
+        "laugh": ["LUL", "LULW", "KEKW", "OMEGALUL", "ICANT", "KEK", "LMAO", "pepeLaugh", "EleGiggle", "4Head",
+                  "Kappa", "😂", "🤣", "💀"],
+        "hype": ["PogChamp", "Pog", "POGGERS", "PogU", "POGGIES", "WOW", "Wow", "OMG", "EZ", "Clap", "GG", "W",
+                 "HYPERS", "catJAM", "🔥", "😮", "🤯", "👏"],
+        "tension": ["monkaS", "monkaW", "monkaGIGA", "Sweating", "😱", "😬", "👀"],
+        "fail": ["F", "Sadge", "NotLikeThis", "BibleThump", "RIP", "L", "FailFish", "PepeHands", "😭"],
+    }
+
+
+class ChatCfg(BaseModel):
+    """Chat-Reaktionen als Signal und Auslöser (Twitch EventSub)."""
+    enabled: bool = True
+    # Länge eines Messfensters
+    bucket_s: float = 5.0
+    # Ausbruch: so viel mehr Nachrichten als üblich …
+    spike_factor: float = 3.0
+    # … und mindestens so viele Nachrichten im Fenster
+    min_messages: int = 8
+    # Welle: mindestens so viele gewichtete Reaktionen (Lachen, Wow …) in einem Fenster
+    min_reactions: float = 6.0
+    # Chat reagiert verzögert (Stream-Latenz + Reaktionszeit): Anker so viele Sekunden zurück
+    delay_s: float = 10.0
+    # Höchstens ein Chat-Auslöser in diesem Abstand
+    cooldown_s: float = 90.0
+    # Chat-Ausbrüche lösen einen Clip-Vorschlag aus (sonst nur Signal für Claude)
+    trigger: bool = True
+    # Emotes und Wörter je Stimmung; eigene Kanal-Emotes hier ergänzen
+    emotes: dict[str, list[str]] = Field(default_factory=_default_emotes)
+
+
 class ObsCfg(BaseModel):
     url: str = "ws://127.0.0.1:4455"
     sync_media_source: str = "ClipIt Sync"
@@ -138,6 +170,7 @@ class Settings(BaseModel):
     render: RenderCfg = RenderCfg()
     resolve: ResolveCfg = ResolveCfg()
     twitch: TwitchCfg = TwitchCfg()
+    chat: ChatCfg = ChatCfg()
     obs: ObsCfg = ObsCfg()
     notify: NotifyCfg = NotifyCfg()
     server: ServerCfg = ServerCfg()

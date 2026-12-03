@@ -5,7 +5,7 @@
 - ISO-Aufnahme über Source Record → MediaMTX, Segment-Index, Sync-Messung
 - Live-Transkript (MLX-Whisper), Endfassung mit großem Modell
 - Signale: Lautheit, Chat-Rate, Subs/Bits/Raids, Szenen, Zuschauer-Clips
-- Auslöser: Stream Deck (mit Twitch-Marker), Sprachbefehl, Dashboard
+- Auslöser: Stream Deck (mit Twitch-Marker), Sprachbefehl, Zuschauer-Clips, Chat-Ausbrüche (Emote-Stimmung), Dashboard
 - Auswahl mit Claude (live, Momente, Endabgleich), Duplikate, Budget, Lernen aus Entscheidungen
 - 9:16-Render mit Split/Facecam/Game, Cold Open, wortweisen Untertiteln, −14 LUFS
 - QA inkl. optionaler Sichtprüfung auf private Daten

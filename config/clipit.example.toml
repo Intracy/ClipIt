@@ -92,6 +92,25 @@ project_prefix = "ClipIt"
 broadcaster_login = "deinkanal"
 poll_clips_s = 60
 
+[chat]
+# Chat-Reaktionen auswerten: Emotes/Wörter nach Stimmung, Ausbrüche als Clip-Auslöser
+enabled = true
+trigger = true            # false = nur Signal für Claude, kein eigener Auslöser
+bucket_s = 5              # Messfenster
+spike_factor = 3.0        # Ausbruch: so viel mehr Nachrichten als üblich …
+min_messages = 8          # … und mindestens so viele im Fenster
+min_reactions = 6         # Welle: so viele Lach-/Wow-Reaktionen in einem Fenster
+delay_s = 10              # Chat reagiert verzögert: Anker so weit zurück
+cooldown_s = 90           # höchstens ein Chat-Auslöser in diesem Abstand
+
+# Eigene Kanal-Emotes und 7TV/BTTV-Emotes ergänzen (Groß-/Kleinschreibung wie im Chat).
+# Fehlt eine Stimmung hier, gilt die eingebaute Liste nicht mehr für sie – daher die ganze Liste pflegen.
+[chat.emotes]
+laugh = ["LUL", "LULW", "KEKW", "OMEGALUL", "ICANT", "KEK", "LMAO", "pepeLaugh", "EleGiggle", "4Head", "Kappa", "😂", "🤣", "💀"]
+hype = ["PogChamp", "Pog", "POGGERS", "PogU", "POGGIES", "WOW", "Wow", "OMG", "EZ", "Clap", "GG", "W", "HYPERS", "catJAM", "🔥", "😮", "🤯", "👏"]
+tension = ["monkaS", "monkaW", "monkaGIGA", "Sweating", "😱", "😬", "👀"]
+fail = ["F", "Sadge", "NotLikeThis", "BibleThump", "RIP", "L", "FailFish", "PepeHands", "😭"]
+
 [obs]
 url = "ws://192.168.0.20:4455"
 # Passwort in .env: OBS_WEBSOCKET_PASSWORD

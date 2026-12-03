@@ -84,7 +84,10 @@
 @media (max-width: 1000px) { .editor { grid-template-columns: 1fr; } }
 .trim { position: relative; height: 64px; border-radius: 10px; background: var(--surface-low); border: 1px solid var(--outline-variant); touch-action: none; user-select: none; }
 .trim .sig { position: absolute; bottom: 0; width: 2px; background: var(--outline); }
-.trim .sig.deck, .trim .sig.voice, .trim .sig.viewer_clip { background: var(--live); width: 3px; height: 100% !important; }
+.trim .sig.deck, .trim .sig.voice, .trim .sig.viewer_clip, .trim .sig.chat_spike { background: var(--live); width: 3px; height: 100% !important; }
+.trim .sig.chat_laugh, .trim .sig.chat_hype { background: var(--primary); width: 3px; }
+.trim .sig.chat_tension, .trim .sig.chat_fail { background: var(--warn); width: 3px; }
+.trim .sig.chat_rate { opacity: 0.35; }
 .trim .sel { position: absolute; top: 0; bottom: 0; background: rgba(183, 148, 255, 0.18); border: 2px solid var(--primary); border-radius: 8px; box-shadow: var(--glow); }
 .trim .sel.cold { background: rgba(61, 224, 232, 0.18); border-color: var(--secondary); box-shadow: var(--glow-cyan); }
 .trim .handle { position: absolute; top: -2px; bottom: -2px; width: 18px; cursor: ew-resize; display: flex; align-items: center; justify-content: center; }

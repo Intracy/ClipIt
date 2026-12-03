@@ -34,6 +34,13 @@ MOMENT_TASK = """Der Streamer hat bei [{t}] ausdrücklich einen Moment markiert 
 Er drückt meist ein paar Sekunden NACH dem Höhepunkt. Suche rückwärts den Beginn der Situation
 und vorwärts das Ende der Reaktion. Gib genau EINEN Kandidaten zurück, auch wenn er schwach ist."""
 
+CHAT_TASK = """Der Chat ist um [{t}] plötzlich explodiert: {notiz}.
+Der Chat reagiert mit 5–15 s Verzögerung; der Auslöser liegt also kurz VOR diesem Zeitpunkt.
+Finde im Transkript und in den Signalen, was die Reaktion ausgelöst hat (Gag, Fail, krasser Spielmoment,
+Aussage eines Gasts). Lachen im Chat heißt meist: etwas Lustiges; Wow/Hype: ein starker Spielmoment;
+Spannung: knappe Situation; Fail: Scheitern. Gib EINEN Kandidaten zurück, wenn der Moment als Short trägt,
+sonst eine leere Liste. Bewerte ehrlich: Chat-Hype allein macht noch keinen guten Clip."""
+
 WINDOW_TASK = """Finde in diesem Ausschnitt 0 bis {n} Clip-Kandidaten. Bereits erstellte Clips (nicht wiederholen):
 {existing}"""
 
@@ -81,15 +88,25 @@ def transcript_lines(words: list[Word], stream_start: float, gap_s: float = 1.2)
 
 SIGNAL_LABELS = {
     "loud_mic": "Mic laut (+{v} dB)", "loud_game": "Game laut (+{v} dB)", "chat_rate": "Chat {v:.0f}/min",
+    "chat_laugh": "Chat LACHT ({v:.0f} % der Nachrichten: {n})", "chat_hype": "Chat WOW/HYPE ({v:.0f} %: {n})",
+    "chat_tension": "Chat angespannt ({v:.0f} %: {n})", "chat_fail": "Chat sieht Fail ({v:.0f} %: {n})",
+    "chat_spike": "CHAT-AUSBRUCH ({v:.1f}× üblich; {n})", "chat": "CHAT-AUSBRUCH",
     "viewer_clip": "ZUSCHAUER-CLIP ({v:.0f} s) {n}", "deck": "STREAM-DECK-DRUCK", "voice": "SPRACHBEFEHL",
     "scene": "Szene: {n}", "event": "Event: {n}",
 }
 
 
 def signal_lines(signals: list[Signal], stream_start: float) -> str:
+    """Signale als Zeilen. Chat-Rate nur als Spitzenwert je 30 s und erst ab 20 Nachrichten/min."""
+    peaks: dict[int, Signal] = {}
+    for s in signals:
+        if s.kind == "chat_rate" and s.value >= 20:
+            slot = int(s.t // 30)
+            if slot not in peaks or s.value > peaks[slot].value:
+                peaks[slot] = s
     out = []
     for s in signals:
-        if s.kind == "chat_rate" and s.value < 20:
+        if s.kind == "chat_rate" and peaks.get(int(s.t // 30)) is not s:
             continue
         label = SIGNAL_LABELS.get(s.kind, s.kind).format(v=s.value, n=s.note)
         out.append(f"[{fmt_t(s.t - stream_start)}] {label}")

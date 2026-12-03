@@ -56,8 +56,8 @@ Alle paar Minuten sucht Claude Momente mit Hook, Pointe und Kontext – 20–45 
 <tr>
 <td valign="top">
 
-### ✂️ Drei Auslöser
-**Stream-Deck-Knopf** (setzt auch einen Twitch-Marker), **„Clip das“** per Stimme und **Zuschauer-Clips** von Twitch. ClipIt sucht Anfang und Ende der Situation selbst.
+### ✂️ Vier Auslöser
+**Stream-Deck-Knopf** (setzt auch einen Twitch-Marker), **„Clip das“** per Stimme, **Zuschauer-Clips** und **Chat-Ausbrüche**: Lacht der Chat plötzlich mit KEKW-Wellen oder eskaliert mit Pog, sucht Claude, was gerade passiert ist.
 
 </td>
 <td valign="top">
@@ -138,13 +138,13 @@ flowchart LR
     UI -. auf Abruf .-> DR["DaVinci Resolve"]
   end
   F & G & D -- "RTMP · 2,5 GbE" --> M
-  SD["Stream Deck · „Clip das“ · Zuschauer-Clips"] --> C
+  SD["Stream Deck · „Clip das“ · Zuschauer-Clips · Chat-Ausbrüche"] --> C
   UI -- "freigegeben" --> OUT["📁 Bereit zum Posten"]
   UI -- "Tagesende" --> NAS[("Synology")]
 ```
 
 1. OBS schickt neben dem Stream drei Einzelspuren per RTMP an **MediaMTX** auf dem Mac Mini (Plugin *Source Record*).
-2. **Whisper** transkribiert mit, ClipIt sammelt **Signale** – Lautstärke-Spitzen, Chat-Rate, Subs, Bits, Raids, Szenen.
+2. **Whisper** transkribiert mit, ClipIt sammelt **Signale** – Lautstärke-Spitzen, Chat-Rate und Chat-Stimmung (Lachen, Wow, Spannung, Fail anhand der Emotes), Subs, Bits, Raids, Szenen.
 3. **Claude** liest Transkript und Signale und liefert Clip-Vorschläge mit Titel, Hook und Begründung.
 4. **FFmpeg** baut daraus den Clip, die **QA** prüft ihn, das **Dashboard** zeigt ihn dir – und schickt eine Push-Nachricht.
 5. Nach dem Stream: sauberes Transkript, zweite Auswahl über den ganzen Stream, später das **Archiv** aufs NAS.

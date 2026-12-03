@@ -5,7 +5,7 @@
 | Wann | Was passiert | Was du tust |
 |---|---|---|
 | OBS startet den Stream | ISO-Spuren laufen an, nach ~8 s Sync-Blitz, Twitch-Kategorie → Layout-Preset | nichts |
-| Während des Streams | Transkript läuft mit, alle 4 min sucht Claude Highlights, Auslöser werden sofort verarbeitet | bei Bedarf Stream-Deck-Knopf oder „Clip das“ |
+| Während des Streams | Transkript läuft mit, alle 4 min sucht Claude Highlights, Auslöser (Stream Deck, Sprachbefehl, Zuschauer-Clips, Chat-Ausbrüche) werden sofort verarbeitet | bei Bedarf Stream-Deck-Knopf oder „Clip das“ |
 | Neue Clips | Push aufs iPhone (gebündelt alle 15 min) | wenn du magst, im Feed wischen |
 | 90 s nach Streamende | Endabgleich: sauberes Transkript, Untertitel neu, zweite Auswahl über den ganzen Stream | – |
 | Danach | Push „Stream ausgewertet“ | Review am iPhone, MacBook oder Mac Mini |
@@ -50,6 +50,7 @@ Logs: `~/ClipIt/logs/`. Dienste neu starten: `launchctl kickstart -k gui/$UID/de
 | „Sync-Signal nicht gefunden“ | Medienquelle „ClipIt Sync“ fehlt in einer ISO-Szene oder liegt nicht auf Spur 2–4. In OBS neu starten; ClipIt misst beim nächsten Stream erneut. Ohne Sync laufen Spuren auf Wanduhr (meist < 100 ms Versatz). |
 | Transkript-Verzögerung wächst | Mac überlastet. `live_model` auf `mlx-community/whisper-base-mlx` stellen oder Gäste-Spur abschalten. |
 | Clip „Fehler: Spur fehlt“ | Eine ISO-Spur ist mitten im Stream abgebrochen. Im Editor Layout auf „Nur Facecam“ stellen und neu rendern. |
+| Zu viele/zu wenige Chat-Auslöser | In `[chat]` `spike_factor` und `min_messages` anpassen; kleiner Chat: `min_messages = 5`, großer Chat: `spike_factor = 4`. |
 | Untertitel in falscher Schrift | `scripts/fetch-fonts.sh`, dann neu rendern. |
 | „Resolve läuft nicht oder externe Skriptsteuerung ist aus“ | Resolve Studio starten, Einstellung *Externe Skriptsteuerung: Lokal*. |
 | Archiv meldet „nicht eingehängt“ | SMB-Freigabe im Finder verbinden. |

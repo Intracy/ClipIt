@@ -60,6 +60,7 @@ class Director:
         self.last_window = 0.0
         self.stage = "Bereit"
         self.twitch = None
+        self.chat_meter = None
         self.obs = None
         self.tx_lock = asyncio.Lock()
 
@@ -231,7 +232,10 @@ class Director:
     async def add_moment(self, sig: Signal, sid: str) -> None:
         self.db.add_signals(sid, [sig])
         self.moments.append(sig)
-        await self.log(f"Moment markiert ({sig.kind}) um {time.strftime('%H:%M:%S', time.localtime(sig.t))}")
+        label = {"chat_spike": "Chat-Ausbruch", "deck": "Stream Deck", "voice": "Sprachbefehl",
+                 "viewer_clip": "Zuschauer-Clip"}.get(sig.kind, sig.kind)
+        await self.log(f"Moment markiert ({label}) um {time.strftime('%H:%M:%S', time.localtime(sig.t))}"
+                       + (f": {sig.note[:80]}" if sig.kind == "chat_spike" else ""))
 
     async def moment_loop(self) -> None:
         while not self.stop.is_set():
@@ -250,7 +254,11 @@ class Director:
                     await self.log(f"Moment konnte nicht verarbeitet werden: {e}", "warn")
 
     async def handle_moment(self, sid: str, m: Signal) -> None:
-        source = {"deck": Source.deck, "voice": Source.voice, "viewer_clip": Source.viewer}.get(m.kind, Source.manual)
+        source = {"deck": Source.deck, "voice": Source.voice, "viewer_clip": Source.viewer,
+                  "chat_spike": Source.chat}.get(m.kind, Source.manual)
+        if source == Source.chat:
+            await self.handle_chat_moment(sid, m)
+            return
         anchor = m.t + (m.value if m.kind == "viewer_clip" else 0)
         t0, t1 = anchor - self.cfg.moment.before_s, anchor + self.cfg.moment.after_s
         st = self.db.get_stream(sid)
@@ -272,6 +280,32 @@ class Director:
             c.source = source
             await self.create_clip(sid, c)
 
+    async def handle_chat_moment(self, sid: str, m: Signal) -> None:
+        """Chat-Ausbruch: Claude sucht die Ursache. Kein Clip, wenn der Moment nicht trägt."""
+        t0, t1 = m.t - self.cfg.moment.before_s, m.t + self.cfg.moment.after_s
+        st = self.db.get_stream(sid)
+        task = prompts.CHAT_TASK.format(t=prompts.fmt_t(m.t + self.cfg.chat.delay_s - st["started"]), notiz=m.note)
+        try:
+            cands = await asyncio.to_thread(self.selector.candidates, task, self.db.words(sid, t0, t1),
+                                            self.db.signals(sid, t0, t1), st["started"], Source.chat,
+                                            self.cfg.claude.model_live, self.db.feedback_examples(), st["game"])
+        except BudgetExceeded as e:
+            await self.log(str(e), "warn")
+            return
+        except Exception as e:  # noqa: BLE001
+            await self.log(f"Chat-Moment nicht ausgewertet: {e}", "warn")
+            return
+        existing = self.db.clips(stream_id=sid)
+        cands = dedupe(cands[:1], existing)
+        auto_count = sum(1 for r in existing if r.source not in MANUAL)
+        # Chat-Ausbrüche dürfen etwas unter dem Mindest-Score liegen: der Chat hat schon „abgestimmt“.
+        cands = apply_budget(cands, auto_count, self.cfg.claude.budget_per_stream + 3, self.cfg.claude.min_score - 10)
+        if not cands:
+            await self.log("Chat-Ausbruch geprüft: kein eigener Clip (doppelt, zu schwach oder Budget voll)")
+        for c in cands:
+            c.reason = f"Chat: {m.note[:120]} · {c.reason}"
+            await self.create_clip(sid, c)
+
     async def twitch_loop(self) -> None:
         from .signals.twitch import Twitch
 
@@ -289,10 +323,18 @@ class Director:
 
         async def on_signal(sig: Signal) -> None:
             sid = self.sid()
-            if sid:
+            if not sid:
+                return
+            if sig.kind == "chat_spike" and self.cfg.chat.trigger:
+                await self.add_moment(sig, sid)
+            else:
                 self.db.add_signals(sid, [sig])
 
-        asyncio.create_task(tw.eventsub(on_signal, self.stop))
+        if self.cfg.chat.enabled:
+            from .signals.chat import ChatMeter
+
+            self.chat_meter = ChatMeter(self.cfg.chat)
+        asyncio.create_task(tw.eventsub(on_signal, self.stop, self.chat_meter))
         while not self.stop.is_set():
             sid = self.sid()
             if sid:
@@ -609,6 +651,7 @@ class Director:
             "obs": bool(self.obs and self.obs.connected),
             "twitch": bool(self.twitch),
             "moments_waiting": len(self.moments),
+            "chat": self.chat_meter.snapshot() if self.chat_meter else None,
         }
 
     async def status_loop(self) -> None:

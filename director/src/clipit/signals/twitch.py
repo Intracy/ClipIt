@@ -93,33 +93,44 @@ class Twitch:
             out.append(Signal(t=end - dur, kind="viewer_clip", value=dur, note=f'{c.get("creator_name", "")}: {c.get("title", "")}'[:200]))
         return out
 
-    async def eventsub(self, on_signal: Callable[[Signal], Awaitable[None]], stop: asyncio.Event) -> None:
-        """Chat-Rate (alle 10 s) und Events als Signale. Verbindet bei Abbruch neu."""
+    async def eventsub(self, on_signal: Callable[[Signal], Awaitable[None]], stop: asyncio.Event, meter=None) -> None:
+        """Chat (über den ChatMeter, alle paar Sekunden) und Events als Signale. Verbindet bei Abbruch neu."""
         import websockets
 
+        bucket_s = meter.cfg.bucket_s if meter else 10.0
         while not stop.is_set():
             try:
                 async with websockets.connect(EVENTSUB_WS) as ws:
                     welcome = json.loads(await ws.recv())
                     session = welcome["payload"]["session"]["id"]
                     await self._subscribe(session)
-                    bucket, bucket_t = Counter(), time.time()
+                    plain, bucket_t = Counter(), time.time()
                     while not stop.is_set():
+                        wait = max(0.1, bucket_s - (time.time() - bucket_t))
                         try:
-                            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
+                            msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=wait))
                         except asyncio.TimeoutError:
                             msg = None
                         if msg and msg["metadata"]["message_type"] == "notification":
                             sub = msg["payload"]["subscription"]["type"]
                             ev = msg["payload"]["event"]
                             if sub == "channel.chat.message":
-                                bucket["chat"] += 1
+                                if meter:
+                                    m = ev.get("message") or {}
+                                    emotes = [f.get("text", "") for f in m.get("fragments") or [] if f.get("type") == "emote"]
+                                    meter.add(m.get("text", ""), ev.get("chatter_user_id", ""), emotes)
+                                else:
+                                    plain["chat"] += 1
                             else:
                                 await on_signal(Signal(t=time.time(), kind="event", value=float(ev.get("bits", 0) or ev.get("viewers", 0) or 1),
                                                        note=f"{sub}: {ev.get('user_name') or ev.get('from_broadcaster_user_name', '')}"))
-                        if time.time() - bucket_t >= 10:
-                            await on_signal(Signal(t=bucket_t, kind="chat_rate", value=bucket["chat"] * 6.0))  # pro Minute
-                            bucket, bucket_t = Counter(), time.time()
+                        if time.time() - bucket_t >= bucket_s:
+                            if meter:
+                                for sig in meter.flush():
+                                    await on_signal(sig)
+                            else:
+                                await on_signal(Signal(t=bucket_t, kind="chat_rate", value=plain["chat"] * 60 / bucket_s))
+                            plain, bucket_t = Counter(), time.time()
             except Exception as e:  # noqa: BLE001 – Verbindung neu aufbauen
                 log.warning("EventSub getrennt: %s", e)
                 await asyncio.sleep(5)

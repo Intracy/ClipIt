@@ -3,6 +3,8 @@ import { api, fmtClock } from '../api';
 import { TopBar } from '../App';
 import { go, useLive, useSnack } from '../store';
 
+const MOOD: Record<string, string> = { laugh: '😂 Lachen', hype: '🔥 Wow', tension: '😬 Spannung', fail: '💀 Fail' };
+
 const STAGES = ['Aufnahme', 'Transkript', 'Highlight-Suche', 'Render', 'Review'];
 
 function Meter({ value, warn = 70, crit = 90 }: { value: number; warn?: number; crit?: number }) {
@@ -90,6 +92,15 @@ export function LivePage() {
             <div className="small muted">Render-Warteschlange: {s?.render_queue ?? 0} · Momente offen: {s?.moments_waiting ?? 0}</div>
           </Tile>
 
+          <Tile icon="forum" label="Chat">
+            <div className="tile-val">{s?.chat ? Math.round(s.chat.rate) : '–'}<small>/min · {s?.chat ? `${s.chat.ratio}× üblich` : ''}</small></div>
+            <Meter value={s?.chat ? Math.min(100, (s.chat.ratio / 3) * 100) : 0} warn={66} crit={100} />
+            <div className="row small">
+              {s?.chat && Object.entries(s.chat.moods).map(([m, n]) => <span key={m} className="tag">{MOOD[m] ?? m} {n}</span>)}
+              {s?.chat?.top.slice(0, 2).map((e) => <span key={e} className="tag">{e}</span>)}
+              {!s?.chat && <span className="muted">Twitch-Chat nicht verbunden</span>}
+            </div>
+          </Tile>
           <Tile icon="memory" label="CPU">
             <div className="tile-val">{sys ? Math.round(sys.cpu) : '–'}<small>%</small></div>
             <Meter value={sys?.cpu ?? 0} />
