@@ -46,6 +46,7 @@ Logs: `~/ClipIt/logs/`. Dienste neu starten: `launchctl kickstart -k gui/$UID/de
 
 | Symptom | Ursache und Lösung |
 |---|---|
+| Browser zeigt „Internal Server Error“ oder `PermissionError` | Meist macOS-Datenschutz: Repo oder ClipIt-Ordner liegen in *Schreibtisch*, *Dokumente* oder *Downloads*, auf die ein Hintergrunddienst nicht zugreifen darf. Repo nach `~/ClipIt-src` verschieben und `scripts/install-macmini.sh` erneut ausführen – oder *Systemeinstellungen → Datenschutz & Sicherheit → Festplattenvollzugriff* für `~/ClipIt/venv/bin/python3` erlauben. Die genaue Ursache steht in `~/ClipIt/logs/clipit.log`. |
 | Eingang bleibt grau | OBS streamt nicht, falscher Key/Passwort, Firewall. `tail -f ~/ClipIt/logs/mediamtx.log` zeigt abgelehnte Verbindungen. |
 | „Sync-Signal nicht gefunden“ | Medienquelle „ClipIt Sync“ fehlt in einer ISO-Szene oder liegt nicht auf Spur 2–4. In OBS neu starten; ClipIt misst beim nächsten Stream erneut. Ohne Sync laufen Spuren auf Wanduhr (meist < 100 ms Versatz). |
 | Transkript-Verzögerung wächst | Mac überlastet. `live_model` auf `mlx-community/whisper-base-mlx` stellen oder Gäste-Spur abschalten. |

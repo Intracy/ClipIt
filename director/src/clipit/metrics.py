@@ -28,9 +28,13 @@ class Metrics:
         try:
             out = subprocess.run([self._macmon, "pipe", "-s", "1", "-i", "200"], capture_output=True, text=True, timeout=4).stdout
             data = json.loads(out.strip().splitlines()[-1])
-            self._gpu = {"gpu": round(data.get("gpu_usage", [0, 0])[1] * 100, 1), "temp": data.get("temp", {}).get("gpu_temp_avg"),
-                         "power_w": round(data.get("all_power", 0), 1)}
-        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+            usage = data.get("gpu_usage", 0)
+            usage = usage[1] if isinstance(usage, (list, tuple)) else usage
+            temp = data.get("temp") or {}
+            self._gpu = {"gpu": round(float(usage) * 100, 1),
+                         "temp": temp.get("gpu_temp_avg") if isinstance(temp, dict) else None,
+                         "power_w": round(float(data.get("all_power", 0) or 0), 1)}
+        except Exception:  # noqa: BLE001 – macmon-Ausgabe ändert sich je nach Version; GPU-Wert ist optional
             pass
         return self._gpu
 

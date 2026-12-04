@@ -701,7 +701,10 @@ class Director:
 
     async def status_loop(self) -> None:
         while not self.stop.is_set():
-            await self.emit("status", status=await asyncio.to_thread(self.status))
+            try:
+                await self.emit("status", status=await asyncio.to_thread(self.status))
+            except Exception as e:  # noqa: BLE001 – Status darf den Director nie anhalten
+                log.warning("Status nicht ermittelbar: %s", e)
             self.notifier.flush()
             await asyncio.sleep(2)
 

@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from ..resolve import ResolveError, open_in_resolve
 from ..resolve.export import export as export_for_resolve
 from ..worker import Director
 
+log = logging.getLogger(__name__)
 DASHBOARD = Path(__file__).resolve().parents[4] / "dashboard" / "dist"
 COOKIE = "clipit_session"
 LOCAL = {"127.0.0.1", "::1", "localhost"}
@@ -78,6 +80,17 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
     app = FastAPI(title="ClipIt", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.director = d
     app.state.hub = hub
+
+    @app.exception_handler(Exception)
+    async def server_error(request: Request, exc: Exception):
+        """Statt eines nackten „Internal Server Error“ die Ursache zeigen (und ins Log schreiben)."""
+        log.exception("Fehler bei %s %s", request.method, request.url.path)
+        hint = ""
+        if isinstance(exc, PermissionError):
+            hint = ("macOS verweigert den Zugriff. Liegt ClipIt in Schreibtisch, Dokumente oder Downloads? "
+                    "Dann Repo nach ~/ClipIt-src verschieben oder dem Dienst Festplattenvollzugriff geben (docs/08-betrieb.md).")
+        return JSONResponse({"detail": f"{type(exc).__name__}: {exc}", "hint": hint,
+                             "log": "~/ClipIt/logs/clipit.log"}, status_code=500)
 
     def token() -> str:
         exp = str(int(time.time()) + 30 * 86400)
