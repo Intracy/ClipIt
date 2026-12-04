@@ -89,7 +89,7 @@ Kiosk-Dashboard am Mac Mini, Wisch-Feed am iPhone, Schnell-Editor am MacBook. Ni
 <td valign="top">
 
 ### 🗄️ Archiv aufs NAS
-Sind alle Clips eines Tages entschieden, wandern Rohmaterial, Clips und Transkript mit SHA-256-Prüfung auf die Synology.
+Sind alle Clips eines Tages entschieden, wandern Rohmaterial, Clips und Transkript mit SHA-256-Prüfung auf die Synology – pro Spur als **eine** durchgehende Videodatei, verlustfrei aus den Segmenten zusammengefügt.
 
 </td>
 </tr>

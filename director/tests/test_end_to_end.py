@@ -53,7 +53,11 @@ def test_render_split_with_cold_open(cfg):
     d.db.end_stream(sid, t0 + 40)
     cfg.paths.path("archive").mkdir(parents=True, exist_ok=True)
     dest = asyncio.run(d.archive(sid))
-    assert (Path(dest) / "SHA256SUMS").read_text().count("\n") == 9
+    sums = (Path(dest) / "SHA256SUMS").read_text()
+    # je Spur eine zusammengefügte Datei statt 8 Einzelsegmente, dazu Clip und stream.json
+    assert "spuren/facecam.mp4" in sums and "spuren/game.mp4" in sums and "stream.json" in sums
+    assert not list(Path(dest).rglob("segments"))
+    assert abs(media.duration(Path(dest) / "spuren" / "facecam.mp4") - 40) < 1.5
     assert not list(cfg.paths.path("recordings").rglob("*.mp4"))
 
 

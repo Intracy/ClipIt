@@ -37,6 +37,11 @@ class Tracks(BaseModel):
         return {"facecam": self.facecam, "game": self.game, "guests": self.guests}
 
 
+class ArchiveCfg(BaseModel):
+    # Segmente einer Spur beim Archivieren verlustfrei zu einer Datei zusammenfügen (statt vieler 10-s-Dateien)
+    combine: bool = True
+
+
 class StreamCfg(BaseModel):
     # Ohne OBS-Signal gilt der Stream als beendet, wenn so lange keine Segmente mehr kommen
     end_after_s: int = 90
@@ -207,6 +212,7 @@ class Settings(BaseModel):
     render: RenderCfg = RenderCfg()
     resolve: ResolveCfg = ResolveCfg()
     twitch: TwitchCfg = TwitchCfg()
+    archive: ArchiveCfg = ArchiveCfg()
     chat: ChatCfg = ChatCfg()
     obs: ObsCfg = ObsCfg()
     notify: NotifyCfg = NotifyCfg()

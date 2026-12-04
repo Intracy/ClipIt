@@ -1,10 +1,13 @@
 """Tagesarchiv auf die Synology: Rohsegmente, Clips, Transkript und Rezepte, mit Prüfsumme.
 
 Ablage: <archiv>/<YYYY>/<YYYY-MM-DD_HHMM>/
-  segments/<spur>/…mp4     Rohmaterial aus MediaMTX
+  spuren/facecam.mp4       Rohmaterial je Spur als EINE Datei, verlustfrei aus den 10-s-Segmenten
+  spuren/game.mp4          zusammengefügt (Stream-Copy, keine Neukodierung). Bei einer Unterbrechung
+  spuren/guests.mp4        oder einem Formatwechsel entsteht ab dort <spur>_teil2.mp4 usw.
   clips/<id>.mp4           alle gerenderten Clips (freigegeben und abgelehnt)
-  stream.json              Transkript, Signale, Rezepte
-  SHA256SUMS               Prüfsummen, nach dem Kopieren gegengeprüft
+  stream.json              Transkript, Signale, Rezepte und die Startzeit jeder Spur-Datei
+  SHA256SUMS               Prüfsummen
+Mit [archive] combine = false werden wie früher die Einzelsegmente nach segments/<spur>/ kopiert.
 Erst wenn alles geprüft ist, löscht ClipIt die lokalen Segmente. Freigegebene Clips bleiben
 zusätzlich im Ordner „Bereit zum Posten“.
 """
@@ -14,8 +17,10 @@ import hashlib
 import json
 import logging
 import shutil
+import time
 from pathlib import Path
 
+from . import media
 from .config import Settings
 from .db import DB
 from .models import Status
@@ -50,6 +55,79 @@ def ready_to_archive(db: DB, sid: str) -> tuple[bool, str]:
     return True, ""
 
 
+def _probe_segment(path: Path) -> dict | None:
+    """Dauer und Stream-Parameter eines Segments (für Lücken- und Formatwechsel-Erkennung)."""
+    try:
+        info = media.probe(path)
+    except media.MediaError:
+        return None
+    dur = float(info.get("format", {}).get("duration") or 0)
+    sig = []
+    for st in info.get("streams", []):
+        if st.get("codec_type") == "video":
+            sig.append(("v", st.get("codec_name"), st.get("width"), st.get("height"), st.get("pix_fmt")))
+        elif st.get("codec_type") == "audio":
+            sig.append(("a", st.get("codec_name"), st.get("sample_rate"), st.get("channels")))
+    return {"duration": dur, "sig": tuple(sig), "streams": len(sig)} if dur > 0 else None
+
+
+def plan_runs(segments: list[dict], gap_s: float = 1.0) -> list[list[dict]]:
+    """Teilt die Segmente einer Spur in durchgehende Abschnitte.
+
+    Ein neuer Abschnitt beginnt bei einer Lücke (z. B. OBS hat neu verbunden) oder wenn sich Codec,
+    Auflösung oder Audioformat ändern – sonst würde die Zeitachse der zusammengesetzten Datei verrutschen.
+    Erwartet je Segment: path, t0, duration, sig.
+    """
+    runs: list[list[dict]] = []
+    for seg in sorted(segments, key=lambda s: s["t0"]):
+        if runs:
+            last = runs[-1][-1]
+            gap = seg["t0"] - (last["t0"] + last["duration"])
+            if gap <= gap_s and seg["sig"] == last["sig"]:
+                runs[-1].append(seg)
+                continue
+        runs.append([seg])
+    return runs
+
+
+def combine_track(segments: list[dict], track: str, dest: Path, workdir: Path) -> list[dict]:
+    """Fügt die Segmente einer Spur verlustfrei (ohne Neukodierung) zu einer Datei pro Abschnitt zusammen."""
+    probed = []
+    for seg in segments:
+        src = Path(seg["path"])
+        info = _probe_segment(src) if src.exists() else None
+        if info:
+            probed.append({"path": src, "t0": seg["t0"], **info})
+    runs = plan_runs(probed)
+    out = []
+    for n, run in enumerate(runs, 1):
+        name = f"{track}.mp4" if len(runs) == 1 else f"{track}_teil{n}.mp4"
+        dest.mkdir(parents=True, exist_ok=True)
+        target = dest / name
+        part = target.with_name(target.name + ".part")
+        lst = workdir / f"archive_{track}_{n}.txt"
+        media.write_concat_list([s["path"] for s in run], lst)
+        media.run([media.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
+                   "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", "-f", "mp4", str(part)], timeout=7200)
+        expected = sum(s["duration"] for s in run)
+        got = media.duration(part)
+        if abs(got - expected) > max(1.5, expected * 0.005):
+            part.unlink(missing_ok=True)
+            raise ArchiveError(f"{name}: Länge {got:.1f} s statt {expected:.1f} s – Segmente bleiben erhalten")
+        check = _probe_segment(part)
+        if not check or check["streams"] != run[0]["streams"]:
+            part.unlink(missing_ok=True)
+            raise ArchiveError(f"{name}: Spuren fehlen nach dem Zusammenfügen – Segmente bleiben erhalten")
+        part.replace(target)
+        v = next((x for x in run[0]["sig"] if x[0] == "v"), None)
+        a = next((x for x in run[0]["sig"] if x[0] == "a"), None)
+        out.append({"track": track, "file": name, "start": run[0]["t0"],
+                    "start_local": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(run[0]["t0"])),
+                    "duration": round(got, 3), "segments": len(run),
+                    "video": f"{v[1]} {v[2]}×{v[3]}" if v else None, "audio": f"{a[1]} {a[2]} Hz {a[3]} ch" if a else None})
+    return out
+
+
 def archive_stream(db: DB, cfg: Settings, sid: str, force: bool = False, progress=None) -> Path:
     ok, why = ready_to_archive(db, sid)
     if not ok and not force:
@@ -58,19 +136,32 @@ def archive_stream(db: DB, cfg: Settings, sid: str, force: bool = False, progres
     if not root.exists():
         raise ArchiveError(f"Archiv {root} nicht eingehängt")
     dest = root / sid[:4] / sid
-    files: list[tuple[Path, Path]] = []
-    for seg in db.stream_segments(sid):
-        src = Path(seg["path"])
-        if src.exists():
-            files.append((src, dest / "segments" / seg["track"] / src.name))
+    dest.mkdir(parents=True, exist_ok=True)
+    segments = [dict(s) for s in db.stream_segments(sid)]
+    local = [Path(s["path"]) for s in segments if Path(s["path"]).exists()]
+    copies: list[tuple[Path, Path]] = []
+    combined: list[dict] = []
+    if cfg.archive.combine:
+        # Pro Spur eine zusammenhängende Datei statt vieler 10-s-Segmente
+        work = cfg.paths.path("work") / sid
+        work.mkdir(parents=True, exist_ok=True)
+        tracks = sorted({s["track"] for s in segments})
+        for i, track in enumerate(tracks):
+            combined += combine_track([s for s in segments if s["track"] == track], track, dest / "spuren", work)
+            if progress:
+                progress(0.8 * (i + 1) / max(1, len(tracks)))
+    else:
+        copies += [(p, dest / "segments" / s["track"] / p.name) for s, p in
+                   ((s, Path(s["path"])) for s in segments) if p.exists()]
     for clip in db.clips(stream_id=sid):
         if clip.output and Path(clip.output).exists():
-            files.append((Path(clip.output), dest / "clips" / Path(clip.output).name))
+            copies.append((Path(clip.output), dest / "clips" / Path(clip.output).name))
 
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "stream.json").write_text(json.dumps(db.export_stream(sid), ensure_ascii=False), encoding="utf-8")
+    export = db.export_stream(sid)
+    export["archiv_dateien"] = combined   # Startzeit je Datei: damit lässt sich später jede Stelle wiederfinden
+    (dest / "stream.json").write_text(json.dumps(export, ensure_ascii=False), encoding="utf-8")
     sums: list[str] = []
-    for i, (src, dst) in enumerate(files):
+    for i, (src, dst) in enumerate(copies):
         dst.parent.mkdir(parents=True, exist_ok=True)
         digest = sha256(src)
         if not (dst.exists() and dst.stat().st_size == src.stat().st_size and sha256(dst) == digest):
@@ -79,11 +170,15 @@ def archive_stream(db: DB, cfg: Settings, sid: str, force: bool = False, progres
                 raise ArchiveError(f"Prüfsumme stimmt nicht: {dst}")
         sums.append(f"{digest}  {dst.relative_to(dest).as_posix()}")
         if progress:
-            progress((i + 1) / max(1, len(files)))
-    (dest / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
+            progress(0.8 + 0.2 * (i + 1) / max(1, len(copies)))
+    for f in combined:
+        p = dest / "spuren" / f["file"]
+        sums.append(f"{sha256(p)}  {p.relative_to(dest).as_posix()}")
+    sums.append(f"{sha256(dest / 'stream.json')}  stream.json")
+    (dest / "SHA256SUMS").write_text("\n".join(sorted(sums, key=lambda x: x.split("  ", 1)[1])) + "\n", encoding="utf-8")
 
     # Erst jetzt lokal aufräumen
-    for src, _ in files:
+    for src in local:
         if src.is_relative_to(cfg.paths.path("recordings")):
             src.unlink(missing_ok=True)
     work = cfg.paths.path("work") / sid
@@ -93,5 +188,6 @@ def archive_stream(db: DB, cfg: Settings, sid: str, force: bool = False, progres
             Path(clip.output).unlink(missing_ok=True)
     db.delete_segments(sid)
     db.mark_archived(sid)
-    db.event(f"Stream {sid} archiviert ({len(files)} Dateien)")
+    what = (f"{len(combined)} Spur-Datei(en) aus {len(local)} Segmenten" if combined else f"{len(copies)} Dateien")
+    db.event(f"Stream {sid} archiviert: {what}")
     return dest

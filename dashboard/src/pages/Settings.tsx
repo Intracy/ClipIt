@@ -120,6 +120,7 @@ const SECTIONS: Section[] = [
   {
     id: 'ordner', title: 'Archiv & Ordner', icon: 'folder', test: 'archive', fields: [
       { k: 'paths.archive', label: 'NAS-Archiv', type: 'text', help: 'Eingehängte Synology-Freigabe, z. B. /Volumes/ClipIt-Archiv' },
+      { k: 'archive.combine', label: 'Pro Spur eine durchgehende Videodatei archivieren', type: 'bool', help: 'Verlustfrei aus den 10-s-Segmenten zusammengefügt. Bei einer Unterbrechung entsteht ab dort eine zweite Datei. Aus = Einzelsegmente.' },
       { k: 'paths.ready', label: 'Ordner „Bereit zum Posten“', type: 'text' },
       { k: 'paths.recordings', label: 'Aufnahmen (muss zu mediamtx.yml passen)', type: 'text' },
     ],

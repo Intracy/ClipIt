@@ -22,6 +22,10 @@ facecam = "facecam"   # Kamera + dein Mic
 game = "game"         # Game + Game-Audio
 guests = "guests"     # Discord, nur Audio (optional)
 
+[archive]
+# Pro Spur eine durchgehende Datei (verlustfrei zusammengefügt) statt vieler 10-s-Segmente
+combine = true
+
 [stream]
 # Ab so vielen Sekunden ohne neues Segment gilt ein Stream als beendet
 end_after_s = 90

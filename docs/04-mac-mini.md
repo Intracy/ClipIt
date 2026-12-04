@@ -74,6 +74,18 @@ launchctl kickstart -k gui/$UID/de.uemedia.clipit
 4. Pfad in `clipit.toml`: `archive = "/Volumes/ClipIt-Archiv"`.
 
 ClipIt archiviert einmal pro Stunde alle Streams vom Vortag oder älter, bei denen jeder Clip entschieden ist.
+Pro Stream entsteht ein Ordner `<Jahr>/<Datum_Uhrzeit>/` mit:
+
+| Datei | Inhalt |
+|---|---|
+| `spuren/facecam.mp4`, `spuren/game.mp4`, `spuren/guests.mp4` | das Rohmaterial je Spur als **eine** durchgehende Datei – verlustfrei aus den 10-s-Segmenten zusammengefügt, ohne Neukodierung |
+| `spuren/<spur>_teil2.mp4` … | nur falls der Empfang unterbrochen war oder sich das Format geändert hat (z. B. andere Auflösung nach OBS-Neustart) – so bleibt die Zeitachse jeder Datei korrekt |
+| `clips/` | alle gerenderten Clips |
+| `stream.json` | Transkript, Signale, Rezepte und die genaue Startzeit jeder Spur-Datei |
+| `SHA256SUMS` | Prüfsummen aller Dateien |
+
+Die lokalen Segmente löscht ClipIt erst, wenn Länge und Spuren jeder zusammengefügten Datei geprüft sind.
+Die Spur-Dateien lassen sich direkt in Resolve oder Premiere importieren.
 Ist das NAS nicht eingehängt, bleibt alles lokal und das Dashboard meldet es.
 
 ## 5. Whisper-Modelle
