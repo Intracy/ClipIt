@@ -95,7 +95,7 @@ Sind alle Clips eines Tages entschieden, wandern Rohmaterial, Clips und Transkri
 </tr>
 </table>
 
-Dazu: Push-Nachrichten über ntfy, Tagesbudget für Claude-Kosten, Layout-Presets pro Spiel (automatisch nach Twitch-Kategorie), PIN-Schutz, Endabgleich nach dem Stream.
+Dazu: Status-Leiste für alle Verbindungen (OBS, Empfang, Twitch, Claude, NAS …), Einstellungen komplett im Browser, Push-Nachrichten über ntfy, Tagesbudget für Claude-Kosten, Layout-Presets pro Spiel (automatisch nach Twitch-Kategorie), PIN-Schutz, Endabgleich nach dem Stream.
 
 ## 📸 Screenshots
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, fmtClock } from '../api';
 import { TopBar } from '../App';
 import { go, useLive, useSnack } from '../store';
+import { ConnectionBar } from '../components/ConnectionBar';
 
 const MOOD: Record<string, string> = { laugh: '😂 Lachen', hype: '🔥 Wow', tension: '😬 Spannung', fail: '💀 Fail' };
 
@@ -64,6 +65,7 @@ export function LivePage() {
         </button>
       </TopBar>
       <div className="page">
+        <ConnectionBar compact />
         <div className="pipeline" aria-label="Pipeline">
           {STAGES.map((st, i) => (
             <span key={st} className={`step${i === stageIdx ? ' on' : ''}`}>

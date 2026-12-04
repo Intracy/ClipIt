@@ -61,6 +61,9 @@ class Director:
         self.stage = "Bereit"
         self.twitch = None
         self.chat_meter = None
+        from .connections import Monitor
+
+        self.monitor = Monitor(cfg, self)
         self.obs = None
         self.tx_lock = asyncio.Lock()
 
@@ -697,6 +700,7 @@ class Director:
             "twitch": bool(self.twitch),
             "moments_waiting": len(self.moments),
             "chat": self.chat_meter.snapshot() if self.chat_meter else None,
+            "connections": self.monitor.snapshot(),
         }
 
     async def status_loop(self) -> None:
@@ -713,5 +717,5 @@ class Director:
         await self.log("ClipIt gestartet")
         tasks = [self.ingest_loop(), self.transcribe_loop(), self.sync_loop(), self.moment_loop(),
                  self.window_loop(), self.render_loop(), self.status_loop(), self.archive_loop(),
-                 self.twitch_loop(), self.obs_loop()]
+                 self.twitch_loop(), self.obs_loop(), self.monitor.run(self.stop)]
         await asyncio.gather(*tasks)

@@ -60,7 +60,13 @@ export interface StatusData {
   obs: boolean;
   twitch: boolean;
   moments_waiting: number;
+  connections: Connection[];
   chat: { rate: number; ratio: number; baseline_per_min: number; moods: Record<string, number>; top: string[] } | null;
+}
+
+export interface Connection {
+  key: string; label: string; icon: string; section: string; interval_s: number;
+  state: 'ok' | 'warn' | 'error' | 'off'; text: string; checked: number;
 }
 
 export interface EventItem { id?: number; t: number; level: string; text: string }

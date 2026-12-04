@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { TopBar } from '../App';
 import { useSnack } from '../store';
+import { ConnectionBar } from '../components/ConnectionBar';
 
 type Cfg = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 interface SecretState { label: string; set: boolean; hint: string }
@@ -284,6 +285,7 @@ export function SettingsPage() {
         <a className="btn text hide-compact" href="#settings-layouts"><span className="ms">crop</span>Layouts</a>
       </TopBar>
       <div className="page" style={{ paddingBottom: dirty ? 120 : undefined }}>
+        <ConnectionBar />
         <p className="muted" style={{ margin: 0 }}>Änderungen werden auf dem Mac Mini gespeichert ({data.files.config}, Zugangsdaten in {data.files.env}).
           Speichern startet ClipIt kurz neu; eine laufende Aufnahme geht dabei nicht verloren.</p>
         <div className="settings-grid">

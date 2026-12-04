@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from .. import media
+from .. import connections as conn
 from .. import settings_store as store
 from ..config import Settings
 from ..models import Range, Source, Status
@@ -358,86 +359,23 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
     @app.post("/api/settings/test/{what}")
     async def test_settings(what: str, body: SettingsUpdate | None = None):
         """Testet mit den gespeicherten Werten; frisch eingetippte Zugangsdaten gehen vor."""
-        try:
-            return {"ok": True, "text": await settings_test(what, {k: v.strip() for k, v in ((body and body.secrets) or {}).items() if v and v.strip()})}
-        except Exception as e:  # noqa: BLE001 – Fehler als Ergebnis anzeigen
-            return {"ok": False, "text": str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}"}
-
-    async def settings_test(what: str, typed: dict[str, str]) -> str:
-        import httpx
-
         from ..config import secret as saved
 
-        def secret(name: str) -> str:
-            return typed.get(name) or saved(name)
+        typed = {k: v.strip() for k, v in ((body and body.secrets) or {}).items() if v and v.strip()}
+        key = {"ntfy": "ntfy-send"}.get(what, what)
+        c = conn.Check(key, key, "", "", 0)
+        await conn.run_one(c, cfg, d, lambda n: typed.get(n) or saved(n))
+        if what in d.monitor.checks and not typed and key == what:
+            d.monitor.checks[what].state, d.monitor.checks[what].text, d.monitor.checks[what].checked = c.state, c.text, c.checked
+        return {"ok": c.state == "ok", "state": c.state, "text": c.text}
 
-        if what == "claude":
-            key = secret("ANTHROPIC_API_KEY")
-            if not key:
-                raise ValueError("Kein API-Key gespeichert")
-            async with httpx.AsyncClient(timeout=10) as c:
-                r = await c.get("https://api.anthropic.com/v1/models", params={"limit": 20},
-                                headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
-            if r.status_code == 401:
-                raise ValueError("API-Key ungültig")
-            r.raise_for_status()
-            ids = [m["id"] for m in r.json().get("data", [])]
-            missing = [m for m in (cfg.claude.model_live, cfg.claude.model_final) if ids and m not in ids]
-            return "Verbunden" + (f" – Modell nicht gefunden: {', '.join(missing)}" if missing else
-                                  f" – {cfg.claude.model_live} und {cfg.claude.model_final} verfügbar")
-        if what == "twitch":
-            from ..signals.twitch import Twitch
+    @app.get("/api/connections")
+    async def connections():
+        return d.monitor.snapshot()
 
-            tw = Twitch(cfg.twitch.broadcaster_login)
-            tw.client_id, tw.client_secret, tw.refresh_token = (secret("TWITCH_CLIENT_ID"), secret("TWITCH_CLIENT_SECRET"),
-                                                                 secret("TWITCH_REFRESH_TOKEN"))
-            if not tw.configured:
-                raise ValueError("Twitch-Login, Client-ID, Client-Secret oder Refresh-Token fehlt")
-            await tw.refresh()
-            await tw.init()
-            return f"Angemeldet, Kanal-ID {tw.user_id}, Kategorie „{await tw.game() or '–'}“"
-        if what == "obs":
-            import base64 as b64
-            import hashlib as hl
-
-            import websockets
-
-            async with websockets.connect(cfg.obs.url, open_timeout=4) as ws:
-                hello = json.loads(await ws.recv())["d"]
-                ident: dict = {"rpcVersion": 1}
-                if "authentication" in hello:
-                    a = hello["authentication"]
-                    pw = secret("OBS_WEBSOCKET_PASSWORD")
-                    s1 = b64.b64encode(hl.sha256((pw + a["salt"]).encode()).digest()).decode()
-                    ident["authentication"] = b64.b64encode(hl.sha256((s1 + a["challenge"]).encode()).digest()).decode()
-                await ws.send(json.dumps({"op": 1, "d": ident}))
-                msg = json.loads(await asyncio.wait_for(ws.recv(), 4))
-                if msg.get("op") != 2:
-                    raise ValueError("Anmeldung abgelehnt – Passwort prüfen")
-                return f"Verbunden mit OBS (obs-websocket {hello.get('obsWebSocketVersion', '?')})"
-        if what == "mediamtx":
-            async with httpx.AsyncClient(timeout=3) as c:
-                items = (await c.get(cfg.mediamtx.api.rstrip("/") + "/v3/paths/list")).json().get("items", [])
-            ready = [i["name"] for i in items if i.get("ready")]
-            return f"MediaMTX läuft, aktive Eingänge: {', '.join(ready) or 'keine (OBS streamt gerade nicht)'}"
-        if what == "archive":
-            root = cfg.paths.path("archive")
-            if not root.exists():
-                raise ValueError(f"{root} nicht gefunden – NAS-Freigabe eingehängt?")
-            probe = root / ".clipit-test"
-            probe.write_text("ok")
-            probe.unlink()
-            free = shutil.disk_usage(root).free / 1e12
-            return f"Erreichbar und beschreibbar, {free:.1f} TB frei"
-        if what == "ntfy":
-            if not cfg.notify.ntfy_url:
-                raise ValueError("Keine ntfy-Adresse gespeichert")
-            async with httpx.AsyncClient(timeout=8) as c:
-                r = await c.post(cfg.notify.ntfy_url, content="Test aus dem ClipIt-Dashboard".encode(),
-                                 headers={"Title": "ClipIt", "Tags": "clapper"})
-            r.raise_for_status()
-            return "Testnachricht gesendet – kommt sie aufs Handy?"
-        raise ValueError(f"Unbekannter Test: {what}")
+    @app.post("/api/connections/refresh")
+    async def connections_refresh(key: str = ""):
+        return await d.monitor.refresh([key] if key else None)
 
     @app.get("/api/obs/export")
     async def obs_export(canvas: str = "1440", sync_file: str = "C:/ClipIt/clipit-sync.mp4"):

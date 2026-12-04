@@ -13,6 +13,26 @@
 
 Freigegebene Clips liegen in `~/ClipIt/bereit-zum-posten/<Datum>/` mit einer Textdatei für Titel und Hook.
 
+## Verbindungen im Blick
+
+Oben in der Live-Ansicht und auf der Setup-Seite zeigt eine Leiste den Zustand aller Verbindungen.
+Ein Klick auf einen Knopf springt zur passenden Einstellung, ↻ prüft sofort alles neu.
+
+| Knopf | prüft | Rhythmus |
+|---|---|---|
+| Streaming-PC (OBS) | obs-websocket erreichbar und Passwort richtig | 30 s |
+| Empfang | MediaMTX läuft auf dem Mac Mini | 15 s |
+| ISO-Spuren | Facecam, Game und Gäste kommen an (grau, solange kein Stream läuft) | 10 s |
+| Twitch | Anmeldung mit Refresh-Token, Kanal live? | 10 min |
+| Claude | API-Key gültig, gewählte Modelle verfügbar | 30 min |
+| Whisper | Backend installiert, Transkript-Verzögerung | 60 min |
+| Archiv (NAS) | Freigabe eingehängt und beschreibbar, freier Platz | 2 min |
+| SSD | freier Platz auf dem Mac Mini (gelb unter 60 GB, rot unter 20 GB) | 1 min |
+| Push | ntfy-Server erreichbar | 15 min |
+| Resolve | läuft Resolve? (grau = geschlossen, nur für „In Resolve öffnen“ nötig) | 1 min |
+
+🟢 ok · 🟡 Hinweis · 🔴 Fehler · ⚪ nicht eingerichtet oder gerade nicht nötig.
+
 ## Review
 
 - **Kiosk (Mac Mini)**: Live-Ansicht mit Auslastung, Eingängen, Transkript, Protokoll. Review per Maus und Tastatur.
