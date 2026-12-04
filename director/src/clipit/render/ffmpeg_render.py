@@ -113,14 +113,17 @@ def build_command(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCf
         (workdir / "captions.ass").write_text(ass, encoding="utf-8")
         fonts = f":fontsdir={FONTS_DIR.as_posix()}" if FONTS_DIR.exists() else ""
         # Relativer Dateiname, weil FFmpeg im Arbeitsordner läuft (spart das Escaping von Pfaden im Filter).
-        filters.append(f"[vc]ass=captions.ass{fonts}[vs]")
+        filters.append(f"[vc]ass=filename=captions.ass{fonts}[vs]")
         vout = "[vs]"
     filters.append(f"{vout}format=yuv420p[vout]")
     filters.append("[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
 
-    fc = workdir / "filter.txt"
-    fc.write_text(";\n".join(filters), encoding="utf-8")
-    args += ["-filter_complex_script", str(fc), "-map", "[vout]", "-map", "[aout]"]
+    graph = ";\n".join(filters)
+    # filter.txt nur noch zur Fehlersuche. Der Graph geht direkt als Argument an FFmpeg: -filter_complex_script
+    # gibt es seit FFmpeg 9 nicht mehr, die Ersatz-Schreibweise -/filter_complex erst ab FFmpeg 7.
+    # Ohne Shell ist kein Escaping nötig, und die Länge liegt weit unter ARG_MAX.
+    (workdir / "filter.txt").write_text(graph, encoding="utf-8")
+    args += ["-filter_complex", graph, "-map", "[vout]", "-map", "[aout]"]
     args += pick_video_encoder(cfg)
     args += ["-r", str(fps), "-g", str(fps * 2), "-c:a", "aac", "-b:a", cfg.audio_bitrate,
              "-movflags", "+faststart", str(out)]

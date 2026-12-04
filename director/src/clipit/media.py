@@ -8,8 +8,18 @@ from pathlib import Path
 
 import numpy as np
 
-FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
-FFPROBE = shutil.which("ffprobe") or "ffprobe"
+# Homebrew-ffmpeg ist seit 8.x abgespeckt (ohne libass → keine eingebrannten Untertitel). Das vollständige
+# ffmpeg-full ist keg-only und liegt nicht im PATH, daher wird es hier zuerst gesucht.
+_FULL_BIN = Path("/opt/homebrew/opt/ffmpeg-full/bin")
+
+
+def _find(tool: str) -> str:
+    full = _FULL_BIN / tool
+    return str(full) if full.exists() else (shutil.which(tool) or tool)
+
+
+FFMPEG = _find("ffmpeg")
+FFPROBE = _find("ffprobe")
 
 
 class MediaError(RuntimeError):
@@ -92,6 +102,14 @@ def write_wav(path: str | Path, src: str | Path, start: float | None = None, dur
 def has_encoder(name: str) -> bool:
     try:
         out = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return f" {name} " in out
+
+
+def has_filter(name: str) -> bool:
+    try:
+        out = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
     except (OSError, subprocess.TimeoutExpired):
         return False
     return f" {name} " in out

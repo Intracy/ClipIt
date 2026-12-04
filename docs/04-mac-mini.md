@@ -21,7 +21,7 @@ git clone https://github.com/Intracy/ClipIt.git ~/ClipIt-src
 ~/ClipIt-src/scripts/install-macmini.sh
 ```
 
-Das Skript installiert FFmpeg, MediaMTX, Node und macmon (Homebrew) sowie Python 3.13 von python.org
+Das Skript installiert FFmpeg (`ffmpeg-full`, mit Untertitel-Filter), MediaMTX, Node und macmon (Homebrew) sowie Python 3.13 von python.org
 (fragt dafür einmal nach dem Mac-Passwort), legt `~/ClipIt/` an, baut das Dashboard,
 erzeugt den Sync-Clip und richtet drei launchd-Dienste ein:
 

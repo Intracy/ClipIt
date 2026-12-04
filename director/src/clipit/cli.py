@@ -32,7 +32,8 @@ def cmd_doctor(cfg, args) -> int:
         ok &= good
         print(f"{'✔' if good else '✘'} {text}" + (f"\n    → {hint}" if hint and not good else ""))
 
-    line(shutil.which("ffmpeg") is not None, "FFmpeg installiert", "brew install ffmpeg")
+    line(shutil.which(media.FFMPEG) is not None, f"FFmpeg installiert ({media.FFMPEG})", "brew install ffmpeg-full")
+    line(media.has_filter("ass"), "FFmpeg mit Untertitel-Filter (libass)", "brew install ffmpeg-full")
     line(media.has_encoder(cfg.render.video_codec), f"Encoder {cfg.render.video_codec}", "ffmpeg ohne VideoToolbox? brew reinstall ffmpeg")
     try:
         r = httpx.get(cfg.mediamtx.api.rstrip("/") + "/v3/paths/list", timeout=2)

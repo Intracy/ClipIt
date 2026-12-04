@@ -16,7 +16,8 @@ PY="$PY_FW/bin/python$PY_MINOR"
 
 say "Homebrew-Pakete"
 command -v brew >/dev/null || { echo "Homebrew fehlt: https://brew.sh"; exit 1; }
-brew install ffmpeg mediamtx node macmon >/dev/null
+# ffmpeg-full statt ffmpeg: nur die volle Variante kann Untertitel einbrennen (libass). keg-only, ClipIt findet es selbst.
+brew install ffmpeg-full mediamtx node macmon >/dev/null
 
 say "Python $PY_MINOR von python.org"
 if [ ! -x "$PY" ]; then
