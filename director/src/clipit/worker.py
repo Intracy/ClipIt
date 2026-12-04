@@ -62,8 +62,11 @@ class Director:
         self.twitch = None
         self.chat_meter = None
         from .connections import Monitor
+        from .inputs import InputMonitor
 
         self.monitor = Monitor(cfg, self)
+        self.inputs = InputMonitor(cfg, self)
+        self.stopping = False
         self.obs = None
         self.tx_lock = asyncio.Lock()
 
@@ -131,6 +134,29 @@ class Director:
             self.stage = "Endabgleich"
             await self.log(f"Stream {sid} beendet, Endabgleich startet")
             asyncio.create_task(self.final_pass(sid))
+
+    async def stream_stopped(self) -> None:
+        """OBS meldet Streamende: ISO-Eingänge trennen, Aufnahme abschließen, Stream beenden, Endabgleich."""
+        sid = self.sid()
+        if not self.cfg.stream.stop_with_obs or not sid or self.stopping:
+            return
+        self.stopping = True
+        try:
+            await self.log("Stream in OBS gestoppt – Aufnahme und ISO-Eingänge werden beendet")
+            await asyncio.sleep(4)                          # letzte Daten von Source Record ankommen lassen
+            await self.inputs.stop_previews()
+            kicked = await self.inputs.kick_publishers()
+            if kicked:
+                await self.log(f"ISO-Eingänge getrennt: {', '.join(kicked)}")
+            await asyncio.sleep(2)                          # MediaMTX schließt das letzte Segment
+            await asyncio.to_thread(self.scan_once, 1.0)
+            _, last = self.db.stream_bounds(sid)
+            self.db.end_stream(sid, last or time.time())
+            self.stage = "Endabgleich"
+            await self.log(f"Stream {sid} beendet, Endabgleich startet")
+            asyncio.create_task(self.final_pass(sid))
+        finally:
+            self.stopping = False
 
     # ------------------------------------------------------------------ Sync
     async def request_sync(self) -> None:
@@ -420,7 +446,7 @@ class Director:
             if sid:
                 self.db.add_signals(sid, [sig])
 
-        await self.obs.run(on_signal, self.request_sync, self.stop)
+        await self.obs.run(on_signal, self.request_sync, self.stop, self.stream_stopped)
 
     # ------------------------------------------------------------------ Automatische Auswahl
     async def window_loop(self) -> None:
@@ -690,7 +716,7 @@ class Director:
             "stage": "Live" if sid and self.stage == "Bereit" else self.stage,
             "stream": dict(st) if st else None,
             "system": self.metrics.system(),
-            "inputs": self.metrics.inputs(),
+            "inputs": self.inputs.snapshot(),
             "offsets_ms": {k: round(v * 1000) for k, v in offsets.items()},
             "transcript_lag_s": lag,
             "render_queue": self.render_q.qsize(),
@@ -720,5 +746,6 @@ class Director:
         await self.log("ClipIt gestartet")
         tasks = [self.ingest_loop(), self.transcribe_loop(), self.sync_loop(), self.moment_loop(),
                  self.window_loop(), self.render_loop(), self.status_loop(), self.archive_loop(),
-                 self.twitch_loop(), self.obs_loop(), self.monitor.run(self.stop)]
+                 self.twitch_loop(), self.obs_loop(), self.monitor.run(self.stop),
+                 self.inputs.run(self.stop), self.inputs.level_loop(self.emit, self.stop)]
         await asyncio.gather(*tasks)

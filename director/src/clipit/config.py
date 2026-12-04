@@ -38,12 +38,17 @@ class Tracks(BaseModel):
 
 
 class StreamCfg(BaseModel):
+    # Ohne OBS-Signal gilt der Stream als beendet, wenn so lange keine Segmente mehr kommen
     end_after_s: int = 90
     segment_s: int = 10
+    # Stoppt der Stream in OBS, beendet ClipIt sofort Aufnahme und ISO-Eingänge und startet den Endabgleich
+    stop_with_obs: bool = True
 
 
 class MediaMTXCfg(BaseModel):
     api: str = "http://127.0.0.1:9997"
+    # RTMP-Port von MediaMTX; die Live-Vorschau liest die Eingänge darüber lokal mit
+    rtmp_port: int = 1935
 
 
 class TranscribeCfg(BaseModel):

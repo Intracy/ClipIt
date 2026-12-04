@@ -1,0 +1,68 @@
+import asyncio
+import time
+
+import numpy as np
+
+from clipit.inputs import Levels
+from clipit.ingest.segments import parse_start
+from clipit.worker import Director
+
+
+def test_levels_dbfs_and_clip():
+    lv = Levels()
+    t = np.arange(1600) / 16000
+    half = (np.sin(2 * np.pi * 1000 * t) * 0.5 * 32767).astype(np.int16)
+    lv.update(np.stack([half, np.zeros_like(half)], axis=1), time.time())
+    assert abs(lv.peak[0] - (-6.0)) < 0.2 and abs(lv.rms[0] - (-9.0)) < 0.2
+    assert lv.rms[1] == -60.0 and not lv.as_dict(time.time())["clip"]
+    full = (np.sin(2 * np.pi * 1000 * t) * 32767).astype(np.int16)
+    lv.update(np.stack([full, full], axis=1), time.time())
+    assert lv.as_dict(time.time())["clip"] and lv.hold[0] > -0.2
+
+
+def test_segment_names_with_timezone():
+    assert parse_start("2026-03-29_02-30-00-000000+0100.mp4") == parse_start("2026-03-29_01-30-00-000000Z.mp4")
+    assert parse_start("2026-10-25_02-30-00-000000+0200.mp4") + 3600 == parse_start("2026-10-25_02-30-00-000000+0100.mp4")
+
+
+def test_restart_in_same_minute_gets_new_stream(db):
+    t = 1_800_000_000.0
+    a = db.stream_for(t, 90)
+    db.end_stream(a, t + 5)
+    b = db.stream_for(t + 20, 90)
+    assert b != a and b.startswith(a)
+
+
+def test_obs_stop_ends_stream(cfg):
+    d = Director(cfg)
+    sid = d.db.stream_for(time.time() - 60, 90)
+    d.db.add_segment("/x/facecam/a.mp4", "facecam", sid, time.time() - 60, time.time() - 50)
+    kicked, finals = [], []
+
+    async def kick():
+        kicked.append(1)
+        return ["facecam", "game"]
+
+    async def final(s):
+        finals.append(s)
+
+    d.inputs.kick_publishers = kick
+    d.final_pass = final
+
+    async def run():
+        orig = asyncio.sleep
+        async def fast(s, *a, **k):  # Wartezeiten im Test überspringen
+            await orig(0)
+        asyncio.sleep = fast
+        try:
+            await d.stream_stopped()
+            await orig(0.05)
+        finally:
+            asyncio.sleep = orig
+
+    asyncio.run(run())
+    assert kicked and finals == [sid] and d.db.get_stream(sid)["ended"] is not None and d.sid() is None
+    cfg.stream.stop_with_obs = False  # abgeschaltet: nichts passiert
+    sid2 = d.db.stream_for(time.time(), 90)
+    asyncio.run(d.stream_stopped())
+    assert d.db.get_stream(sid2)["ended"] is None

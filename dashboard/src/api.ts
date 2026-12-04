@@ -37,7 +37,15 @@ export interface Clip {
 }
 
 export interface Job { id: number; kind: string; label: string; status: string; progress: number; error: string }
-export interface Input { name: string; ready: boolean; tracks: string[]; bytes: number; since: string | null }
+export interface InputState {
+  role: string; path: string; ready: boolean; since?: string | null; kbps?: number | null; bytes?: number;
+  video?: { codec?: string; width?: number; height?: number; profile?: string; level?: string; fps?: number | null };
+  audio?: { codec?: string; sample_rate?: number; channels?: number };
+  sender?: string | null; protocol?: string | null; recording?: boolean; segment_age?: number | null;
+  frames_error?: number; readers?: number; offset_ms?: number | null; preview?: boolean; preview_error?: string;
+}
+
+export interface LevelState { rms: number[]; peak: number[]; hold: number[]; clip: boolean; age: number | null; frame: number }
 
 export interface StatusData {
   t: number;
@@ -48,7 +56,7 @@ export interface StatusData {
     disk: { used_gb?: number; free_gb?: number; percent?: number };
     gpu?: number; temp?: number; power_w?: number; net_in_mbit: number; net_out_mbit: number;
   };
-  inputs: Input[];
+  inputs: InputState[];
   offsets_ms: Record<string, number>;
   transcript_lag_s: number | null;
   render_queue: number;

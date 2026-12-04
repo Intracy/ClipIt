@@ -27,9 +27,13 @@ guests = "guests"     # Discord, nur Audio (optional)
 end_after_s = 90
 # Segmentlänge in MediaMTX (recordSegmentDuration)
 segment_s = 10
+# Stream in OBS gestoppt → sofort Aufnahme und ISO-Eingänge beenden, Endabgleich starten
+stop_with_obs = true
 
 [mediamtx]
 api = "http://127.0.0.1:9997"
+# RTMP-Port von MediaMTX – darüber liest die Live-Vorschau die Eingänge lokal mit
+rtmp_port = 1935
 
 [transcribe]
 # mlx (Mac Mini), faster (andere Rechner) oder none (nur für Tests)

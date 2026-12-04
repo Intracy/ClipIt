@@ -65,9 +65,13 @@ class DB:
                 last = c.execute("SELECT MAX(COALESCE(t1, t0)) AS m FROM segments WHERE stream_id=?", (row["id"],)).fetchone()["m"]
                 if last is not None and t - last <= gap_s and row["ended"] is None:
                     return row["id"]
-            sid = time.strftime("%Y-%m-%d_%H%M", time.localtime(t))
+            base = time.strftime("%Y-%m-%d_%H%M", time.localtime(t))
             day = time.strftime("%Y-%m-%d", time.localtime(t))
-            c.execute("INSERT OR IGNORE INTO streams(id, day, started) VALUES (?,?,?)", (sid, day, t))
+            sid, n = base, 1
+            while c.execute("SELECT 1 FROM streams WHERE id=?", (sid,)).fetchone():
+                n += 1                      # Neustart in derselben Minute nach beendetem Stream
+                sid = f"{base}-{n}"
+            c.execute("INSERT INTO streams(id, day, started) VALUES (?,?,?)", (sid, day, t))
             return sid
 
     def current_stream(self) -> sqlite3.Row | None:

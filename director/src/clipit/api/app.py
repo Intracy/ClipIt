@@ -381,6 +381,23 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         """Streaming-PC im Netz finden: wer hat den obs-websocket-Port offen?"""
         return {"mac": store.local_ip(), "found": await store.discover_obs(port)}
 
+    @app.get("/api/inputs")
+    async def inputs():
+        return d.inputs.snapshot()
+
+    @app.post("/api/inputs/watch")
+    async def inputs_watch():
+        """Live-Ansicht ist offen: Vorschau und Pegel laufen lassen (alle paar Sekunden erneut melden)."""
+        d.inputs.watch()
+        return {"ok": True}
+
+    @app.get("/api/inputs/{role}/preview.jpg")
+    async def input_preview(role: str):
+        pv = d.inputs.previews.get(role)
+        if not pv or not pv.jpg.exists():
+            raise HTTPException(404, "Kein Vorschaubild")
+        return FileResponse(pv.jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
     @app.get("/api/connections")
     async def connections():
         return d.monitor.snapshot()

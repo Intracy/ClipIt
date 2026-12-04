@@ -11,6 +11,7 @@ rtmpAddress: :1935
 rtsp: no
 hls: no
 webrtc: no
+moq: no             # neueres Protokoll (MediaMTX ≥ 1.20), wird nicht gebraucht
 srt: yes            # optional: Alternative zu RTMP (Source Record kann auch SRT)
 srtAddress: :8890
 
@@ -36,8 +37,8 @@ authInternalUsers:
 
 pathDefaults:
   record: yes
-  # %path = facecam | game | guests. Dateiname = Startzeit (lokal) – ClipIt liest sie daraus.
-  recordPath: __HOME__/ClipIt/recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  # %path = facecam | game | guests. Dateiname = Startzeit (lokal, %z = Zeitzone) – ClipIt liest sie daraus.
+  recordPath: __HOME__/ClipIt/recordings/%path/%Y-%m-%d_%H-%M-%S-%f%z
   recordFormat: fmp4
   recordPartDuration: 1s
   recordSegmentDuration: 10s

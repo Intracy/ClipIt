@@ -1,6 +1,6 @@
 // Live-Verbindung zum Director (WebSocket) plus Snackbar und Hash-Router.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, type Clip, type EventItem, type StatusData, type Word } from './api';
+import { api, type Clip, type EventItem, type LevelState, type StatusData, type Word } from './api';
 
 interface Live {
   status: StatusData | null;
@@ -14,8 +14,13 @@ interface Live {
 const LiveCtx = createContext<Live>({ status: null, connected: false, events: [], words: [], clipVersion: 0, lastClip: null });
 export const useLive = () => useContext(LiveCtx);
 
+// Pegel kommen 10× pro Sekunde – eigener Kontext, damit nicht die ganze Seite mitrendert
+const LevelsCtx = createContext<Record<string, LevelState>>({});
+export const useLevels = () => useContext(LevelsCtx);
+
 export function LiveProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Live>({ status: null, connected: false, events: [], words: [], clipVersion: 0, lastClip: null });
+  const [levels, setLevels] = useState<Record<string, LevelState>>({});
   const retry = useRef(0);
 
   useEffect(() => {
@@ -33,6 +38,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       };
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
+        if (msg.type === 'levels') { setLevels(msg.levels); return; }
         setState((s) => {
           switch (msg.type) {
             case 'status': return { ...s, status: msg.status };
@@ -48,7 +54,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     return () => { closed = true; ws?.close(); };
   }, []);
 
-  return <LiveCtx.Provider value={state}>{children}</LiveCtx.Provider>;
+  return (
+    <LiveCtx.Provider value={state}>
+      <LevelsCtx.Provider value={levels}>{children}</LevelsCtx.Provider>
+    </LiveCtx.Provider>
+  );
 }
 
 // ---------------- Snackbar ----------------

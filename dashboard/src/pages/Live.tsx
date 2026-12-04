@@ -3,6 +3,7 @@ import { api, fmtClock } from '../api';
 import { TopBar } from '../App';
 import { go, useLive, useSnack } from '../store';
 import { ConnectionBar } from '../components/ConnectionBar';
+import { InputsPanel } from '../components/InputsPanel';
 
 const MOOD: Record<string, string> = { laugh: '😂 Lachen', hype: '🔥 Wow', tension: '😬 Spannung', fail: '💀 Fail' };
 
@@ -74,6 +75,8 @@ export function LivePage() {
           ))}
         </div>
 
+        <InputsPanel />
+
         <div className="tiles">
           <Tile icon="stadia_controller" label="Stream" big>
             <div className="tile-val" style={{ fontSize: 22 }}>{s?.stream?.game || (live ? 'Kategorie unbekannt' : 'Kein Stream aktiv')}</div>
@@ -130,18 +133,6 @@ export function LivePage() {
             <Meter value={s && s.budget_usd ? (s.cost_today_usd / s.budget_usd) * 100 : 0} />
           </Tile>
 
-          <Tile icon="input" label="Eingänge" big>
-            {(s?.inputs.length ?? 0) === 0 && <div className="small muted">MediaMTX meldet keine Eingänge.</div>}
-            {s?.inputs.map((i) => (
-              <div key={i.name} className="input-row">
-                <span className="dot" style={{ color: i.ready ? 'var(--ok)' : 'var(--outline)' }} />
-                <span className="grow">{i.name}</span>
-                <span className="tag">{i.tracks.join(' + ') || '–'}</span>
-                <span className="tag" title="Versatz zur Facecam">{s.offsets_ms[i.name] != null ? `${s.offsets_ms[i.name] > 0 ? '+' : ''}${s.offsets_ms[i.name]} ms` : 'Sync –'}</span>
-              </div>
-            ))}
-            <div className="small muted">Transkript-Verzögerung: {s?.transcript_lag_s != null ? `${s.transcript_lag_s} s` : '–'}</div>
-          </Tile>
           <Tile icon="pending_actions" label="Aufgaben" big>
             {(s?.jobs.length ?? 0) === 0 && <div className="small muted">Nichts in Arbeit.</div>}
             {s?.jobs.slice(0, 5).map((j) => (

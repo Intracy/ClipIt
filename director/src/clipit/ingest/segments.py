@@ -1,8 +1,9 @@
 """Segment-Index: findet die 10-Sekunden-Segmente, die MediaMTX aufzeichnet.
 
 MediaMTX schreibt pro Pfad (= Spur) Dateien nach dem Muster
-  <recordings>/<pfad>/<YYYY-MM-DD_HH-MM-SS-ffffff>.mp4
-Der Dateiname ist die Startzeit (lokale Zeit des Mac Mini). Ein Segment gilt als
+  <recordings>/<pfad>/<YYYY-MM-DD_HH-MM-SS-ffffff+HHMM>.mp4
+Der Dateiname ist die Startzeit (lokale Zeit des Mac Mini mit Zeitzonen-Versatz, damit die
+Sommer-/Winterzeit-Umstellung keine Segmente verschiebt; ältere Dateien ohne Versatz gelten als lokale Zeit). Ein Segment gilt als
 abgeschlossen, sobald ein jüngeres Segment derselben Spur existiert oder die Datei
 länger nicht mehr gewachsen ist.
 """
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from .. import media
 
-NAME_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})-(\d{1,6})")
+NAME_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})-(\d{1,6})([+-]\d{4}|Z)?")
 EXTS = {".mp4", ".ts", ".m4s"}
 
 
@@ -32,10 +33,13 @@ def parse_start(name: str) -> float | None:
     m = NAME_RE.search(name)
     if not m:
         return None
-    day, hh, mm, ss, frac = m.groups()
+    day, hh, mm, ss, frac, tz = m.groups()
     frac = frac.ljust(6, "0")
     stamp = dt.datetime.strptime(f"{day} {hh}:{mm}:{ss}.{frac}", "%Y-%m-%d %H:%M:%S.%f")
-    return stamp.timestamp()  # lokale Zeit -> Unix
+    if tz:
+        off = 0 if tz == "Z" else (1 if tz[0] == "+" else -1) * (int(tz[1:3]) * 60 + int(tz[3:5]))
+        stamp = stamp.replace(tzinfo=dt.timezone(dt.timedelta(minutes=off)))
+    return stamp.timestamp()  # ohne Versatz: lokale Zeit -> Unix
 
 
 def scan_track(root: Path, track: str, stale_s: float, now: float | None = None) -> list[SegmentFile]:

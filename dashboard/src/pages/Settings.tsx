@@ -50,6 +50,7 @@ const SECTIONS: Section[] = [
       { k: '$OBS_WEBSOCKET_PASSWORD', label: 'WebSocket-Passwort', type: 'secret' },
       { k: 'obs.restrict_sender', label: 'Nur dieser PC darf Spuren an den Mac Mini senden', type: 'bool', help: 'Sicherer; sonst darf jedes Gerät im Heimnetz mit dem Empfangs-Passwort senden. Ändert mediamtx.yml.' },
       { k: 'obs.sync_media_source', label: 'Name der Sync-Quelle in OBS', type: 'text' },
+      { k: 'stream.stop_with_obs', label: 'Stoppt der Stream in OBS, sofort Aufnahme und ISO-Eingänge beenden', type: 'bool', help: 'Danach startet gleich der Endabgleich. Aus = ClipIt wartet, bis 90 s lang keine Spuren mehr kommen.' },
     ],
   },
   {

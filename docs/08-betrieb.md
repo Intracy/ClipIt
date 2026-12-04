@@ -7,11 +7,27 @@
 | OBS startet den Stream | ISO-Spuren laufen an, nach ~8 s Sync-Blitz, Twitch-Kategorie → Layout-Preset | nichts |
 | Während des Streams | Transkript läuft mit, alle 4 min sucht Claude Highlights, Auslöser (Stream Deck, Sprachbefehl, Zuschauer-Clips, Chat-Ausbrüche) werden sofort verarbeitet | bei Bedarf Stream-Deck-Knopf oder „Clip das“ |
 | Neue Clips | Push aufs iPhone (gebündelt alle 15 min) | wenn du magst, im Feed wischen |
-| 90 s nach Streamende | Endabgleich: sauberes Transkript, Untertitel neu, zweite Auswahl über den ganzen Stream | – |
+| Stream in OBS gestoppt | ClipIt trennt sofort die ISO-Eingänge, schließt die Aufnahme ab und startet den Endabgleich: sauberes Transkript, Untertitel neu, zweite Auswahl über den ganzen Stream. Ohne OBS-Verbindung passiert das 90 s nach dem letzten Segment. | – |
 | Danach | Push „Stream ausgewertet“ | Review am iPhone, MacBook oder Mac Mini |
 | Alle Clips entschieden | Archiv aufs NAS (stündlich geprüft, ab dem Folgetag) | nichts |
 
 Freigegebene Clips liegen in `~/ClipIt/bereit-zum-posten/<Datum>/` mit einer Textdatei für Titel und Hook.
+
+## Eingänge im Live-Reiter
+
+Für jede ISO-Spur (Facecam, Game, Gäste) zeigt die Live-Ansicht:
+
+- **Live-Bild** – ein Bild pro Sekunde (Keyframe), direkt vom Empfang auf dem Mac Mini. Läuft nur, solange die Live-Ansicht offen ist, und kostet kaum Rechenzeit.
+- **Pegel L/R** – kräftiger Balken = Mittelwert (RMS), heller Balken = Spitze, weißer Strich = höchste Spitze der letzten 1,5 s, **CLIP** leuchtet bei Übersteuerung.
+
+  | Bereich | Bedeutung |
+  |---|---|
+  | −60 … −20 dB | leise – Hintergrund, Pausen |
+  | −20 … −9 dB | **Zielbereich** – Sprache und Spiel sollten hier pendeln |
+  | −9 … −3 dB | laut – nur für kurze Spitzen in Ordnung |
+  | −3 … 0 dB | übersteuert – Pegel der Quelle in OBS senken |
+
+- **Kennzahlen** – Codec mit Profil, Auflösung und Bildrate, Audioformat, Datenrate, Absender-IP und Protokoll, verbunden seit, Aufnahme (mit Alter des letzten Segments), Sync-Versatz, fehlerhafte Frames.
 
 ## Verbindungen im Blick
 

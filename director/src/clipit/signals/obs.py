@@ -41,7 +41,7 @@ class Obs:
                                                         "mediaAction": "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART"})
 
     async def run(self, on_signal: Callable[[Signal], Awaitable[None]], on_stream_start: Callable[[], Awaitable[None]],
-                  stop: asyncio.Event) -> None:
+                  stop: asyncio.Event, on_stream_stop: Callable[[], Awaitable[None]] | None = None) -> None:
         import websockets
 
         while not stop.is_set():
@@ -64,7 +64,10 @@ class Obs:
                         if typ == "CurrentProgramSceneChanged":
                             await on_signal(Signal(t=time.time(), kind="scene", note=data.get("sceneName", "")))
                         elif typ == "StreamStateChanged" and data.get("outputState") == "OBS_WEBSOCKET_OUTPUT_STARTED":
-                            await on_stream_start()
+                            asyncio.create_task(on_stream_start())
+                        elif typ == "StreamStateChanged" and data.get("outputState") == "OBS_WEBSOCKET_OUTPUT_STOPPED" \
+                                and on_stream_stop:
+                            asyncio.create_task(on_stream_stop())
             except Exception as e:  # noqa: BLE001
                 log.info("OBS nicht erreichbar (%s), neuer Versuch in 10 s", e)
             finally:
