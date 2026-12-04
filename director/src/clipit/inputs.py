@@ -92,8 +92,11 @@ class Preview:
         # -y/-nostdin: das Vorschaubild existiert nach einem Neustart schon – ohne -y fragt FFmpeg nach und bricht ab.
         # out_range=full: Der MJPEG-Encoder von FFmpeg ≥ 9 lehnt TV-Range-YUV ab (so liefert z. B. VideoToolbox
         # auf dem Mac); ohne Umrechnung stirbt der Prozess sofort und die Vorschau friert ein.
+        # Enhanced RTMP: Ohne angekündigte Codecs liefert MediaMTX einem RTMP-Leser nur H.264 – bei H.265/AV1
+        # aus OBS („skipping track 1 (H265)“) käme nur der Ton an und das Vorschaubild bliebe stehen.
+        rtmp = ["-rtmp_enhanced_codecs", "hvc1,avc1,av01,vp09"] if self.url.startswith("rtmp") else []
         return [media.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-fflags", "nobuffer",
-                "-skip_frame", "nokey", "-i", self.url,
+                *rtmp, "-skip_frame", "nokey", "-i", self.url,
                 "-map", "0:v:0?", "-vf", "scale=640:-2:out_range=full", "-fps_mode", "passthrough", "-q:v", "5",
                 "-f", "image2", "-update", "1", "-atomic_writing", "1", str(self.jpg),
                 "-map", "0:a:0?", "-ac", "2", "-ar", str(RATE), "-f", "s16le", "pipe:1"]

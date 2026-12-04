@@ -88,3 +88,13 @@ def test_preview_command_handles_tv_range_and_existing_jpg(tmp_path):
     assert r.returncode == 0, r.stderr.decode(errors="ignore")[-400:]
     assert jpg.read_bytes()[:2] == b"\xff\xd8"     # neues JPEG statt des alten Inhalts
     assert len(r.stdout) >= 2 * 16000 * 2 * 2     # ≥ 2 s Stereo-PCM für die Pegel
+
+
+def test_preview_command_requests_hevc_over_rtmp(tmp_path):
+    """Regression: Ohne Enhanced-RTMP-Codecliste verwirft MediaMTX H.265 für den Leser – Vorschau ohne Bild."""
+    from clipit.inputs import Preview
+
+    cmd = Preview("game", "game", "rtmp://127.0.0.1:1935/game", tmp_path / "g.jpg").command()
+    i = cmd.index("-rtmp_enhanced_codecs")
+    assert "hvc1" in cmd[i + 1] and "avc1" in cmd[i + 1] and i < cmd.index("-i")
+    assert "-rtmp_enhanced_codecs" not in Preview("game", "game", str(tmp_path / "x.mp4"), tmp_path / "g.jpg").command()
