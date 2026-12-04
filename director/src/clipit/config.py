@@ -201,8 +201,18 @@ def load_env(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+_CURRENT: Path | None = None
+
+
+def current_path() -> Path:
+    """Pfad der zuletzt geladenen clipit.toml (dorthin schreibt das Dashboard)."""
+    return _CURRENT or Path(os.environ.get("CLIPIT_CONFIG", DEFAULT_CONFIG)).expanduser()
+
+
 def load(path: str | Path | None = None) -> Settings:
+    global _CURRENT
     p = Path(path).expanduser() if path else Path(os.environ.get("CLIPIT_CONFIG", DEFAULT_CONFIG)).expanduser()
+    _CURRENT = p
     load_env(p.parent / ".env")
     if not p.exists():
         return Settings()

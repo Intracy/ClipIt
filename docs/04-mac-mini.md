@@ -30,25 +30,30 @@ erzeugt den Sync-Clip und richtet drei launchd-Dienste ein:
 | `de.uemedia.clipit` | Director und Dashboard auf Port 8080 | `~/ClipIt/logs/clipit.log` |
 | `de.uemedia.clipit-kiosk` | Dashboard im Vollbild nach der Anmeldung | `~/ClipIt/logs/kiosk.log` |
 
-## 3. Geheimnisse und Einstellungen
+## 3. Einstellungen im Dashboard
+
+Alles Weitere geht im Browser: `http://<mac-ip>:8080` → **Setup** (Start-PIN `2468`, dort gleich ändern).
+
+| Abschnitt | Was |
+|---|---|
+| Dashboard & Stream Deck | PIN, feste IP des Mac Mini, Stream-Deck-Schlüssel (Knopf „Neuen Schlüssel erzeugen“) samt fertiger Stream-Deck-Adresse |
+| Empfang aus OBS | Passwort für die ISO-Spuren (schreibt `mediamtx.yml`, startet MediaMTX neu) und Download der OBS-Szenensammlung |
+| Claude | API-Key, Modelle, Intervall, Clip-Budget, Tageslimit, Preise |
+| Twitch | Kanal, Client-ID/-Secret, Refresh-Token, Verzögerung |
+| Chat-Reaktionen | Schwellen und eigene Emotes |
+| OBS-Fernsteuerung | WebSocket-Adresse und -Passwort |
+| Transkription, Clips, Push, Archiv, Resolve, Layout-Presets | alles Übrige |
+
+Jeder Dienst hat einen **Testen**-Knopf (funktioniert auch mit frisch eingetippten, noch nicht gespeicherten Zugangsdaten).
+**Speichern & neu starten** legt vorher `clipit.toml.bak` an. Zugangsdaten landen in `~/ClipIt/.env` (Rechte 600)
+und werden im Dashboard nie wieder angezeigt.
+
+Von Hand geht es weiterhin:
 
 ```bash
-open -e ~/ClipIt/.env           # ANTHROPIC_API_KEY, Twitch, OBS-Passwort
-open -e ~/ClipIt/clipit.toml    # PIN, trigger_key, public_host, Twitch-Login, Presets
-open -e ~/ClipIt/mediamtx.yml   # Passwort für clipit (authInternalUsers) und erlaubte IPs
-launchctl kickstart -k gui/$UID/de.uemedia.mediamtx
+open -e ~/ClipIt/clipit.toml ~/ClipIt/.env ~/ClipIt/mediamtx.yml
 launchctl kickstart -k gui/$UID/de.uemedia.clipit
-clipit doctor                   # ~/ClipIt/venv/bin/clipit
 ```
-
-`.env` hat die Rechte 600 und liegt außerhalb des Repos. In `clipit.toml` mindestens setzen:
-
-- `[server] pin` – PIN fürs Dashboard (am Mac Mini selbst nicht nötig)
-- `[server] trigger_key` – langer Zufallswert für den Stream-Deck-Knopf (`openssl rand -hex 16`)
-- `[server] public_host` – die feste IP, damit Links in Push-Nachrichten funktionieren
-- `[twitch] broadcaster_login` – dein Twitch-Name
-- `[notify] ntfy_url` – z. B. `https://ntfy.sh/<geheimer-themenname>`, in der ntfy-App auf dem iPhone abonnieren
-- `[claude.prices]` – aktuelle Preise, damit das Tagesbudget greift
 
 ## 4. Synology als Archiv
 

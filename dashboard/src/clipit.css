@@ -112,3 +112,18 @@ a.btn { text-decoration: none; }
 .feed-bottom { background: linear-gradient(transparent, rgba(0, 0, 0, 0.75) 35%, rgba(0, 0, 0, 0.92)); padding-top: 96px; }
 .feed-bottom h2 { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }
 .feed-top .tag, .feed-bottom .tag { background: rgba(7, 6, 11, 0.85); }
+
+/* ---------- Setup ---------- */
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 600px) { .settings-grid { grid-template-columns: 1fr; } }
+.settings-card { display: flex; flex-direction: column; gap: 14px; }
+.settings-card textarea, .settings-card select, .settings-card input:not([type='checkbox']) { width: 100%; box-sizing: border-box; }
+.settings-card textarea { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--outline); background: transparent; color: var(--on-surface); resize: vertical; }
+.test-result { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--surface-low); }
+.test-result.ok { color: var(--ok); } .test-result.bad { color: var(--error); }
+.test-result .ms { font-size: 18px; }
+.save-bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 12px;
+  width: min(760px, calc(100% - 32px)); padding: 12px 12px 12px 20px; border-radius: 16px; background: var(--surface-high);
+  border: 1px solid var(--primary); box-shadow: var(--glow), 0 12px 40px rgba(0, 0, 0, 0.5); }
+@media (max-width: 839px) { .save-bar { bottom: 92px; } }
+.btn.disabled { pointer-events: none; opacity: 0.4; }

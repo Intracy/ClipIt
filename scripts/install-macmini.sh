@@ -53,10 +53,7 @@ IP=$(ipconfig getifaddr en0 || echo "<mac-mini-ip>")
 cat <<MSG
 
 Fertig. Nächste Schritte:
-  1. Geheimnisse eintragen:   open -e $HOME_DIR/.env
-  2. Einstellungen prüfen:    open -e $HOME_DIR/clipit.toml   (PIN, trigger_key, public_host = $IP)
-  3. MediaMTX-Passwort setzen: $HOME_DIR/mediamtx.yml (authInternalUsers → clipit)
-  4. Neu starten:             launchctl kickstart -k gui/\$UID/de.uemedia.clipit
-  5. Dashboard:               http://$IP:8080
-  6. OBS einrichten:          docs/03-obs.md
+  1. Dashboard öffnen:   http://$IP:8080   (PIN 2468)
+  2. Setup:              PIN ändern, API-Key, Twitch, Empfangs-Passwort eintragen → Speichern
+  3. OBS:                unter Setup die Szenensammlung herunterladen und importieren (docs/03-obs.md)
 MSG

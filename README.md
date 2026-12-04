@@ -171,16 +171,15 @@ git clone https://github.com/Intracy/ClipIt.git ~/ClipIt-src
 
 Das Skript installiert FFmpeg, MediaMTX, Python und Node, baut das Dashboard, legt `~/ClipIt/` an und startet drei Hintergrunddienste (Empfang, ClipIt, Kiosk).
 
-### 2 · Zugänge und Einstellungen eintragen
+### 2 · Einstellungen im Browser eintragen
 
-```bash
-open -e ~/ClipIt/.env           # ANTHROPIC_API_KEY, Twitch, OBS-WebSocket-Passwort
-open -e ~/ClipIt/clipit.toml    # PIN, Stream-Deck-Schlüssel, IP des Mac Mini, Twitch-Name
-open -e ~/ClipIt/mediamtx.yml   # Passwort für den Empfang aus OBS
-launchctl kickstart -k gui/$UID/de.uemedia.mediamtx
-launchctl kickstart -k gui/$UID/de.uemedia.clipit
-~/ClipIt/venv/bin/clipit doctor # Checkliste: alles grün?
-```
+Dashboard öffnen (`http://<mac-ip>:8080`, PIN `2468` – gleich ändern) → **Setup**. Dort stehen alle Einstellungen
+mit Erklärung und **Testen**-Knopf: API-Key, Twitch, OBS-WebSocket, Empfangs-Passwort, Push, NAS, Clip-Längen,
+Chat-Emotes, Layout-Presets. **Speichern** schreibt in die Dateien auf dem Mac Mini (`~/ClipIt/clipit.toml`,
+Zugangsdaten in `~/ClipIt/.env`, Passwort in `~/ClipIt/mediamtx.yml`) und startet ClipIt neu.
+
+Zugangsdaten zeigt das Dashboard nie an, nur „gesetzt“. Von Hand bearbeiten geht weiterhin; danach
+`launchctl kickstart -k gui/$UID/de.uemedia.clipit`.
 
 ### 3 · OBS einrichten (Streaming-PC)
 
@@ -192,8 +191,9 @@ launchctl kickstart -k gui/$UID/de.uemedia.clipit
 | Source Record | Filter auf jede ISO-Szene: *Stream Mode: Streaming*, Server `rtmp://<mac-ip>:1935`, Key `facecam?user=clipit&pass=…`, NVENC H.264, Keyframe 1 s, Audio-Spur 2/3/4 |
 | WebSocket | *Werkzeuge → WebSocket-Server* an, Passwort wie in `.env` |
 
-**Schneller:** fertige Szenensammlung und Profil importieren – `clipit obs-scenes --password <pw> --canvas 1440` erzeugt beides
-mit deiner Mac-IP; in OBS *Profil → Importieren* und *Szenensammlung → Importieren*. Danach nur noch Kamera, Mikrofon und Twitch-Key wählen.
+**Schneller:** Im Dashboard unter *Setup → Empfang aus OBS* die fertige Szenensammlung samt Profil und Sync-Clip
+als ZIP herunterladen (mit deiner Mac-IP und deinem Passwort) und in OBS *Profil → Importieren* und
+*Szenensammlung → Importieren*. Danach nur noch Kamera, Mikrofon und Twitch-Key wählen.
 
 Ausführlich mit allen Werten: [docs/03-obs.md](docs/03-obs.md) · Kurzfassung: [obs/README.md](obs/README.md)
 

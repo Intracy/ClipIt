@@ -11,16 +11,18 @@ import hmac
 import json
 import logging
 import secrets
+import shutil
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from .. import media
+from .. import settings_store as store
 from ..config import Settings
 from ..models import Range, Source, Status
 from ..resolve import ResolveError, open_in_resolve
@@ -55,6 +57,13 @@ class Login(BaseModel):
 
 class Reject(BaseModel):
     reason: str = ""
+
+
+class SettingsUpdate(BaseModel):
+    config: dict | None = None
+    secrets: dict[str, str] | None = None     # leer lassen = unverändert
+    clear: list[str] | None = None            # Zugangsdaten löschen
+    mediamtx_password: str | None = None
 
 
 class Manual(BaseModel):
@@ -312,6 +321,150 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         data["server"].pop("pin", None)
         data["server"].pop("trigger_key", None)
         return data
+
+    # -------------------------------------------------------------- Einstellungen (Dashboard → Dateien)
+    @app.get("/api/settings")
+    async def get_settings():
+        return {"config": cfg.model_dump(mode="json"), "secrets": store.secrets_state(),
+                "mediamtx": {"password_set": bool(store.mediamtx_password()), "path": str(store.mediamtx_path())},
+                "files": {"config": str(store.config_path()), "env": str(store.env_path())}}
+
+    @app.put("/api/settings")
+    async def put_settings(body: SettingsUpdate):
+        notes = []
+        try:
+            if body.config is not None:
+                store.save_config(body.config)
+                notes.append("clipit.toml gespeichert")
+            changed: dict[str, str | None] = {k: v.strip() for k, v in (body.secrets or {}).items()
+                                              if k in store.SECRETS and v and v.strip()}
+            for k in body.clear or []:
+                if k in store.SECRETS:
+                    changed[k] = None
+            if changed:
+                store.write_env(store.env_path(), changed)
+                notes.append(f"{len(changed)} Zugangsdaten in .env gespeichert")
+            if body.mediamtx_password:
+                store.set_mediamtx_password(body.mediamtx_password.strip())
+                notes.append(store.restart_mediamtx())
+        except (ValueError, ValidationError) as e:
+            raise HTTPException(400, str(e))
+        restart = bool(notes)
+        if restart:
+            d.stop.set()
+            asyncio.get_running_loop().run_in_executor(None, store.restart_self, 1.5)
+        return {"ok": True, "notes": notes, "restart": restart}
+
+    @app.post("/api/settings/test/{what}")
+    async def test_settings(what: str, body: SettingsUpdate | None = None):
+        """Testet mit den gespeicherten Werten; frisch eingetippte Zugangsdaten gehen vor."""
+        try:
+            return {"ok": True, "text": await settings_test(what, {k: v.strip() for k, v in ((body and body.secrets) or {}).items() if v and v.strip()})}
+        except Exception as e:  # noqa: BLE001 – Fehler als Ergebnis anzeigen
+            return {"ok": False, "text": str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}"}
+
+    async def settings_test(what: str, typed: dict[str, str]) -> str:
+        import httpx
+
+        from ..config import secret as saved
+
+        def secret(name: str) -> str:
+            return typed.get(name) or saved(name)
+
+        if what == "claude":
+            key = secret("ANTHROPIC_API_KEY")
+            if not key:
+                raise ValueError("Kein API-Key gespeichert")
+            async with httpx.AsyncClient(timeout=10) as c:
+                r = await c.get("https://api.anthropic.com/v1/models", params={"limit": 20},
+                                headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+            if r.status_code == 401:
+                raise ValueError("API-Key ungültig")
+            r.raise_for_status()
+            ids = [m["id"] for m in r.json().get("data", [])]
+            missing = [m for m in (cfg.claude.model_live, cfg.claude.model_final) if ids and m not in ids]
+            return "Verbunden" + (f" – Modell nicht gefunden: {', '.join(missing)}" if missing else
+                                  f" – {cfg.claude.model_live} und {cfg.claude.model_final} verfügbar")
+        if what == "twitch":
+            from ..signals.twitch import Twitch
+
+            tw = Twitch(cfg.twitch.broadcaster_login)
+            tw.client_id, tw.client_secret, tw.refresh_token = (secret("TWITCH_CLIENT_ID"), secret("TWITCH_CLIENT_SECRET"),
+                                                                 secret("TWITCH_REFRESH_TOKEN"))
+            if not tw.configured:
+                raise ValueError("Twitch-Login, Client-ID, Client-Secret oder Refresh-Token fehlt")
+            await tw.refresh()
+            await tw.init()
+            return f"Angemeldet, Kanal-ID {tw.user_id}, Kategorie „{await tw.game() or '–'}“"
+        if what == "obs":
+            import base64 as b64
+            import hashlib as hl
+
+            import websockets
+
+            async with websockets.connect(cfg.obs.url, open_timeout=4) as ws:
+                hello = json.loads(await ws.recv())["d"]
+                ident: dict = {"rpcVersion": 1}
+                if "authentication" in hello:
+                    a = hello["authentication"]
+                    pw = secret("OBS_WEBSOCKET_PASSWORD")
+                    s1 = b64.b64encode(hl.sha256((pw + a["salt"]).encode()).digest()).decode()
+                    ident["authentication"] = b64.b64encode(hl.sha256((s1 + a["challenge"]).encode()).digest()).decode()
+                await ws.send(json.dumps({"op": 1, "d": ident}))
+                msg = json.loads(await asyncio.wait_for(ws.recv(), 4))
+                if msg.get("op") != 2:
+                    raise ValueError("Anmeldung abgelehnt – Passwort prüfen")
+                return f"Verbunden mit OBS (obs-websocket {hello.get('obsWebSocketVersion', '?')})"
+        if what == "mediamtx":
+            async with httpx.AsyncClient(timeout=3) as c:
+                items = (await c.get(cfg.mediamtx.api.rstrip("/") + "/v3/paths/list")).json().get("items", [])
+            ready = [i["name"] for i in items if i.get("ready")]
+            return f"MediaMTX läuft, aktive Eingänge: {', '.join(ready) or 'keine (OBS streamt gerade nicht)'}"
+        if what == "archive":
+            root = cfg.paths.path("archive")
+            if not root.exists():
+                raise ValueError(f"{root} nicht gefunden – NAS-Freigabe eingehängt?")
+            probe = root / ".clipit-test"
+            probe.write_text("ok")
+            probe.unlink()
+            free = shutil.disk_usage(root).free / 1e12
+            return f"Erreichbar und beschreibbar, {free:.1f} TB frei"
+        if what == "ntfy":
+            if not cfg.notify.ntfy_url:
+                raise ValueError("Keine ntfy-Adresse gespeichert")
+            async with httpx.AsyncClient(timeout=8) as c:
+                r = await c.post(cfg.notify.ntfy_url, content="Test aus dem ClipIt-Dashboard".encode(),
+                                 headers={"Title": "ClipIt", "Tags": "clapper"})
+            r.raise_for_status()
+            return "Testnachricht gesendet – kommt sie aufs Handy?"
+        raise ValueError(f"Unbekannter Test: {what}")
+
+    @app.get("/api/obs/export")
+    async def obs_export(canvas: str = "1440", sync_file: str = "C:/ClipIt/clipit-sync.mp4"):
+        """Szenensammlung, Profil und Sync-Clip als ZIP – mit IP und Empfangs-Passwort dieses Mac Mini."""
+        import io
+        import tempfile
+        import zipfile
+
+        from ..obs_export import write
+
+        pw = store.mediamtx_password()
+        if not pw:
+            raise HTTPException(400, "Kein Empfangs-Passwort in mediamtx.yml – erst unter Setup → Empfang setzen")
+        size = (2560, 1440) if canvas == "1440" else (1920, 1080)
+        buf = io.BytesIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            files = write(Path(tmp), cfg.server.public_host, pw, size, sync_file)
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                for f in files:
+                    z.write(f, f.relative_to(tmp))
+                for cand in (store.config_path().parent / "clipit-sync.mp4",
+                             Path(__file__).resolve().parents[4] / "obs" / "clipit-sync.mp4"):
+                    if cand.exists():
+                        z.write(cand, "clipit-sync.mp4")
+                        break
+        return Response(buf.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="ClipIt-OBS-{canvas}p.zip"'})
 
     if DASHBOARD.exists():
         app.mount("/", StaticFiles(directory=DASHBOARD, html=True), name="dashboard")
