@@ -21,7 +21,8 @@ git clone https://github.com/Intracy/ClipIt.git ~/ClipIt-src
 ~/ClipIt-src/scripts/install-macmini.sh
 ```
 
-Das Skript installiert FFmpeg, MediaMTX, Python 3.12, Node und macmon, legt `~/ClipIt/` an, baut das Dashboard,
+Das Skript installiert FFmpeg, MediaMTX, Node und macmon (Homebrew) sowie Python 3.13 von python.org
+(fragt dafür einmal nach dem Mac-Passwort), legt `~/ClipIt/` an, baut das Dashboard,
 erzeugt den Sync-Clip und richtet drei launchd-Dienste ein:
 
 | Dienst | Aufgabe | Log |
@@ -29,6 +30,16 @@ erzeugt den Sync-Clip und richtet drei launchd-Dienste ein:
 | `de.uemedia.mediamtx` | RTMP-Empfang und Segment-Aufnahme | `~/ClipIt/logs/mediamtx.log` |
 | `de.uemedia.clipit` | Director und Dashboard auf Port 8080 | `~/ClipIt/logs/clipit.log` |
 | `de.uemedia.clipit-kiosk` | Dashboard im Vollbild nach der Anmeldung | `~/ClipIt/logs/kiosk.log` |
+
+> [!IMPORTANT]
+> **Lokales Netzwerk freigeben.** Beim ersten Start fragt macOS, ob *Python* Geräte im lokalen Netzwerk finden darf –
+> mit **Erlauben** bestätigen. Ohne Freigabe erreicht ClipIt OBS nicht, obwohl IP und Port stimmen; im Log steht dann
+> `OBS nicht erreichbar ([Errno 65] No route to host)`. Nachträglich: *Systemeinstellungen → Datenschutz & Sicherheit →
+> Lokales Netzwerk* → Python einschalten, dann `launchctl kickstart -k "gui/$UID/de.uemedia.clipit"`.
+>
+> Deshalb nutzt ClipIt das Python von python.org und nicht das von Homebrew: Homebrew-Python ist nur ad-hoc signiert,
+> und macOS verwirft die Freigabe nach jedem Python-Update. Ein älteres Homebrew-venv ersetzt das Installationsskript
+> beim nächsten Lauf automatisch (das alte bleibt als `~/ClipIt/venv.alt-<Datum>` liegen).
 
 ## 3. Einstellungen im Dashboard
 

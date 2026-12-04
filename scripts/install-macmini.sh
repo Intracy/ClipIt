@@ -6,15 +6,39 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 HOME_DIR="$HOME/ClipIt"
 say() { printf '\n\033[1;35m▸ %s\033[0m\n' "$*"; }
 
+# Python von python.org statt Homebrew: fest signiert (Python Software Foundation), daher bleibt die
+# macOS-Freigabe „Lokales Netzwerk“ (nötig für OBS) auch nach Updates bestehen. Homebrew-Python ist nur
+# ad-hoc signiert – nach jedem Update blockiert macOS den Dienst mit „[Errno 65] No route to host“.
+PY_VERSION="3.13.17"
+PY_MINOR="${PY_VERSION%.*}"
+PY_FW="/Library/Frameworks/Python.framework/Versions/$PY_MINOR"
+PY="$PY_FW/bin/python$PY_MINOR"
+
 say "Homebrew-Pakete"
 command -v brew >/dev/null || { echo "Homebrew fehlt: https://brew.sh"; exit 1; }
-brew install ffmpeg mediamtx python@3.12 node macmon >/dev/null
+brew install ffmpeg mediamtx node macmon >/dev/null
+
+say "Python $PY_MINOR von python.org"
+if [ ! -x "$PY" ]; then
+  PKG="$(mktemp -d)/python-$PY_VERSION-macos11.pkg"
+  curl -fsSL -o "$PKG" "https://www.python.org/ftp/python/$PY_VERSION/python-$PY_VERSION-macos11.pkg"
+  pkgutil --check-signature "$PKG" | grep -q "Developer ID Installer: Python Software Foundation (BMM5U3QVKW)" \
+    || { echo "Signatur des Python-Installers stimmt nicht – Abbruch."; exit 1; }
+  sudo installer -pkg "$PKG" -target /
+  rm -f "$PKG"
+fi
 
 say "Ordner unter $HOME_DIR"
 mkdir -p "$HOME_DIR"/{recordings,work,clips,bereit-zum-posten,logs}
 
 say "Python-Umgebung"
-[ -d "$HOME_DIR/venv" ] || /opt/homebrew/bin/python3.12 -m venv "$HOME_DIR/venv"
+# Ein venv mit anderem Python (z. B. altes Homebrew-venv) wird als venv.alt-<Datum> gesichert und neu angelegt.
+if [ -d "$HOME_DIR/venv" ] && ! grep -q "^executable = $PY_FW/" "$HOME_DIR/venv/pyvenv.cfg" 2>/dev/null; then
+  BACKUP="$HOME_DIR/venv.alt-$(date +%Y%m%d-%H%M%S)"
+  echo "  vorhandenes venv nutzt ein anderes Python – gesichert als $BACKUP"
+  mv "$HOME_DIR/venv" "$BACKUP"
+fi
+[ -d "$HOME_DIR/venv" ] || "$PY" -m venv "$HOME_DIR/venv"
 "$HOME_DIR/venv/bin/pip" install -q --upgrade pip
 "$HOME_DIR/venv/bin/pip" install -q -e "$REPO/director[mlx]"
 
@@ -56,4 +80,6 @@ Fertig. Nächste Schritte:
   1. Dashboard öffnen:   http://$IP:8080   (PIN 2468)
   2. Setup:              PIN ändern, API-Key, Twitch, Empfangs-Passwort eintragen → Speichern
   3. OBS:                unter Setup die Szenensammlung herunterladen und importieren (docs/03-obs.md)
+  4. macOS-Abfrage „Python … lokales Netzwerk“ mit Erlauben bestätigen
+     (sonst erreicht ClipIt OBS nicht: Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk)
 MSG

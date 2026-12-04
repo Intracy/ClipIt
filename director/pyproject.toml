@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115",
+  # 1.46 hat die Signatur von get_logger geändert – FastAPI ≥ 0.165 stürzt damit bei jeder Anfrage ab (500)
+  "opentelemetry-api<1.46",
   "uvicorn[standard]>=0.30",
   "pydantic>=2.7",
   "httpx>=0.27",

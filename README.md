@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Intracy/ClipIt/actions/workflows/ci.yml"><img src="https://github.com/Intracy/ClipIt/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Python-3.12-b794ff?logo=python&logoColor=white&labelColor=13101c" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/Python-3.13-b794ff?logo=python&logoColor=white&labelColor=13101c" alt="Python 3.13">
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-b794ff?logo=apple&logoColor=white&labelColor=13101c" alt="macOS">
   <img src="https://img.shields.io/badge/OBS-Source%20Record-3de0e8?logo=obsstudio&logoColor=white&labelColor=13101c" alt="OBS">
   <img src="https://img.shields.io/badge/Claude-Highlight--Auswahl-3de0e8?labelColor=13101c" alt="Claude">
