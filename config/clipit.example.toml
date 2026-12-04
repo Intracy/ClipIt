@@ -116,9 +116,11 @@ tension = ["monkaS", "monkaW", "monkaGIGA", "Sweating", "😱", "😬", "👀"]
 fail = ["F", "Sadge", "NotLikeThis", "BibleThump", "RIP", "L", "FailFish", "PepeHands", "😭"]
 
 [obs]
-url = "ws://192.168.0.20:4455"
-# Passwort in .env: OBS_WEBSOCKET_PASSWORD
+# Streaming-PC mit OBS – am einfachsten im Dashboard unter Setup → Streaming-PC eintragen
+host = ""                 # IP des Streaming-PC, z. B. "192.168.1.20"
+port = 4455               # OBS → Werkzeuge → WebSocket-Server-Einstellungen
 sync_media_source = "ClipIt Sync"
+restrict_sender = false   # true = nur dieser PC darf Spuren an den Mac Mini senden (ändert mediamtx.yml)
 
 [notify]
 # ntfy-Thema; leer = keine Push-Nachrichten

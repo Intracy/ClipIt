@@ -41,7 +41,7 @@ Alles Weitere geht im Browser: `http://<mac-ip>:8080` → **Setup** (Start-PIN `
 | Claude | API-Key, Modelle, Intervall, Clip-Budget, Tageslimit, Preise |
 | Twitch | Kanal, Client-ID/-Secret, Refresh-Token, Verzögerung |
 | Chat-Reaktionen | Schwellen und eigene Emotes |
-| OBS-Fernsteuerung | WebSocket-Adresse und -Passwort |
+| Streaming-PC | IP des OBS-Rechners (oder „Im Netzwerk suchen“), WebSocket-Port und -Passwort, optional „nur dieser PC darf senden“ |
 | Transkription, Clips, Push, Archiv, Resolve, Layout-Presets | alles Übrige |
 
 Jeder Dienst hat einen **Testen**-Knopf (funktioniert auch mit frisch eingetippten, noch nicht gespeicherten Zugangsdaten).

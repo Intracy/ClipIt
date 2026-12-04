@@ -19,7 +19,7 @@ type Field =
   | { k: string; label: string; type: 'select'; options: [string, string][]; help?: string }
   | { k: string; label: string; type: 'secret'; help?: string };
 
-interface Section { id: string; title: string; icon: string; intro?: string; test?: string; fields: Field[]; extra?: 'stream-deck' | 'obs' | 'prices' | 'emotes' }
+interface Section { id: string; title: string; icon: string; intro?: string; test?: string; fields: Field[]; extra?: 'stream-deck' | 'obs' | 'prices' | 'emotes' | 'discover' }
 
 const CLAUDE_MODELS: [string, string][] = [
   ['claude-haiku-5-5', 'Haiku 5.5 – schnell, günstig'],
@@ -39,6 +39,17 @@ const SECTIONS: Section[] = [
       { k: 'server.pin', label: 'PIN fürs Dashboard', type: 'text', help: 'Am Mac Mini selbst nicht nötig. Leer = ohne PIN (nicht empfohlen).' },
       { k: 'server.public_host', label: 'Adresse des Mac Mini im Netz', type: 'text', help: 'Feste IP, z. B. 192.168.1.50 – für Links in Push-Nachrichten und die OBS-Dateien.' },
       { k: 'server.trigger_key', label: 'Stream-Deck-Schlüssel', type: 'text', help: 'Langer Zufallswert, steht in der Stream-Deck-Adresse.' },
+    ],
+  },
+  {
+    id: 'obs', title: 'Streaming-PC', icon: 'desktop_windows', test: 'obs', extra: 'discover',
+    intro: 'Der Windows-PC mit OBS. Über diese Adresse steuert ClipIt OBS (Sync-Blitz, Szenen) und prüft die Verbindung.',
+    fields: [
+      { k: 'obs.host', label: 'IP des Streaming-PC', type: 'text', help: 'z. B. 192.168.1.20 – am besten im Router fest vergeben. Unter Windows: ipconfig → IPv4-Adresse.' },
+      { k: 'obs.port', label: 'obs-websocket-Port', type: 'number', min: 1, max: 65535, help: 'OBS → Werkzeuge → WebSocket-Server-Einstellungen (Standard 4455).' },
+      { k: '$OBS_WEBSOCKET_PASSWORD', label: 'WebSocket-Passwort', type: 'secret' },
+      { k: 'obs.restrict_sender', label: 'Nur dieser PC darf Spuren an den Mac Mini senden', type: 'bool', help: 'Sicherer; sonst darf jedes Gerät im Heimnetz mit dem Empfangs-Passwort senden. Ändert mediamtx.yml.' },
+      { k: 'obs.sync_media_source', label: 'Name der Sync-Quelle in OBS', type: 'text' },
     ],
   },
   {
@@ -78,13 +89,6 @@ const SECTIONS: Section[] = [
       { k: 'chat.min_reactions', label: 'Reaktionswelle ab … Emotes', type: 'number', min: 1 },
       { k: 'chat.delay_s', label: 'Chat-Verzögerung (s)', type: 'number', min: 0 },
       { k: 'chat.cooldown_s', label: 'Mindestabstand zwischen Chat-Clips (s)', type: 'number', min: 10 },
-    ],
-  },
-  {
-    id: 'obs', title: 'OBS-Fernsteuerung', icon: 'videocam', test: 'obs', fields: [
-      { k: 'obs.url', label: 'WebSocket-Adresse', type: 'text', help: 'ws://<IP des Streaming-PC>:4455' },
-      { k: '$OBS_WEBSOCKET_PASSWORD', label: 'WebSocket-Passwort', type: 'secret' },
-      { k: 'obs.sync_media_source', label: 'Name der Sync-Quelle', type: 'text' },
     ],
   },
   {
@@ -145,6 +149,7 @@ export function SettingsPage() {
   const [tests, setTests] = useState<Record<string, { ok: boolean; text: string } | 'busy'>>({});
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState('');
+  const [found, setFound] = useState<null | 'busy' | { mac: string; found: { ip: string; name: string }[]; error?: string }>(null);
 
   const load = () => fetch('/api/settings').then((r) => r.json()).then((d: SettingsData) => {
     setData(d); setDraft(d.config); setSecrets({}); setMtxPw('');
@@ -201,7 +206,12 @@ export function SettingsPage() {
     }
     const v = getPath(draft, f.k);
     if (f.type === 'bool') {
-      return <label className="switch" key={f.k}><input type="checkbox" checked={!!v} onChange={(e) => set(f.k, e.target.checked)} />{f.label}</label>;
+      return (
+        <div className="list" key={f.k} style={{ gap: 4 }}>
+          <label className="switch"><input type="checkbox" checked={!!v} onChange={(e) => set(f.k, e.target.checked)} />{f.label}</label>
+          {f.help && <span className="hint">{f.help}</span>}
+        </div>
+      );
     }
     let input: ReactNode;
     if (f.type === 'select') {
@@ -217,8 +227,37 @@ export function SettingsPage() {
     return <label className="field" key={f.k}><span>{f.label}</span>{input}{f.help && <span className="hint">{f.help}</span>}</label>;
   };
 
+  const discover = async () => {
+    setFound('busy');
+    try {
+      const r = await fetch(`/api/obs/discover?port=${draft.obs.port || 4455}`).then((x) => x.json());
+      setFound(r);
+    } catch (e) { setFound({ mac: '', found: [], error: String(e) }); }
+  };
+
   const extra = (s: Section): ReactNode => {
     const origin = `http://${draft.server.public_host || location.hostname}:${draft.server.port}`;
+    if (s.extra === 'discover') return (
+      <div className="list">
+        <button className="btn tonal" style={{ alignSelf: 'flex-start' }} onClick={discover} disabled={found === 'busy'}>
+          <span className={`ms${found === 'busy' ? ' spin' : ''}`}>{found === 'busy' ? 'progress_activity' : 'radar'}</span>
+          {found === 'busy' ? 'Suche im Netzwerk …' : 'Im Netzwerk suchen'}
+        </button>
+        {found && found !== 'busy' && (found.found.length ? (
+          <div className="list">
+            <span className="hint">Gefunden (OBS-WebSocket offen) – antippen zum Übernehmen:</span>
+            {found.found.map((f) => (
+              <button key={f.ip} className={`chip${draft.obs.host === f.ip ? ' selected' : ''}`} style={{ alignSelf: 'flex-start' }} onClick={() => set('obs.host', f.ip)}>
+                <span className="ms" style={{ fontSize: 18 }}>desktop_windows</span>{f.ip}{f.name ? ` · ${f.name}` : ''}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="hint">Kein Rechner mit offenem Port {draft.obs.port || 4455} im Netz {found.mac ? found.mac.replace(/\.\d+$/, '.x') : ''} gefunden.
+            OBS offen und WebSocket-Server aktiviert? Windows-Firewall erlaubt OBS im privaten Netzwerk?</span>
+        ))}
+      </div>
+    );
     if (s.extra === 'stream-deck') return (
       <div className="list">
         <button className="btn text" style={{ alignSelf: 'flex-start' }} onClick={() => set('server.trigger_key', randomKey())}><span className="ms">casino</span>Neuen Schlüssel erzeugen</button>

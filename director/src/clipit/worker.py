@@ -410,7 +410,10 @@ class Director:
     async def obs_loop(self) -> None:
         from .signals.obs import Obs
 
-        self.obs = Obs(self.cfg.obs.url, self.cfg.obs.sync_media_source)
+        if not self.cfg.obs.host:
+            await self.log("IP des Streaming-PC fehlt (Setup → Streaming-PC) – OBS-Fernsteuerung und Sync-Blitz aus", "warn")
+            return
+        self.obs = Obs(self.cfg.obs.ws_url, self.cfg.obs.sync_media_source)
 
         async def on_signal(sig: Signal) -> None:
             sid = self.sid()

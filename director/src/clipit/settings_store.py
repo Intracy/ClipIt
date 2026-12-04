@@ -7,9 +7,11 @@ Danach startet ClipIt sich selbst neu (launchd startet den Dienst sofort wieder)
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -114,6 +116,78 @@ def set_mediamtx_password(password: str) -> bool:
     shutil.copy2(p, p.with_name("mediamtx.yml.bak"))
     p.write_text(MTX_RE.sub(lambda m: m.group(1) + password, text, count=1), encoding="utf-8")
     return True
+
+
+MTX_IPS_RE = re.compile(r"(-\s*user:\s*clipit\s*\n\s*pass:\s*\S*[^\n]*\n\s*ips:\s*)(\[[^\]]*\])")
+PRIVATE_NETS = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+
+
+def sender_ips(obs) -> list[str]:
+    """Wer darf Spuren an MediaMTX schicken: nur der Streaming-PC oder alle privaten Netze."""
+    if obs.restrict_sender:
+        try:
+            ip = ipaddress.ip_address(obs.host)
+        except ValueError:
+            raise ValueError("„Nur dieser PC darf senden“ braucht eine IP-Adresse, keinen Rechnernamen")
+        return [f"{ip}/{32 if ip.version == 4 else 128}"]
+    return PRIVATE_NETS
+
+
+def sync_mediamtx_sender(obs) -> bool:
+    """Schreibt die erlaubten Absender in mediamtx.yml. True, wenn sich etwas geändert hat."""
+    p = mediamtx_path()
+    if not p.exists():
+        return False
+    text = p.read_text(encoding="utf-8")
+    m = MTX_IPS_RE.search(text)
+    if not m:
+        return False
+    new = "[" + ", ".join(f'"{x}"' for x in sender_ips(obs)) + "]"
+    if m.group(2).replace("'", '"').replace(" ", "") == new.replace(" ", ""):
+        return False
+    shutil.copy2(p, p.with_name("mediamtx.yml.bak"))
+    p.write_text(text[:m.start(2)] + new + text[m.end(2):], encoding="utf-8")
+    return True
+
+
+def local_ip() -> str:
+    """IP des Mac Mini im LAN (ohne Datenverkehr ermittelt)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+async def discover_obs(port: int = 4455, timeout: float = 0.6) -> list[dict]:
+    """Sucht im eigenen /24-Netz nach Rechnern, auf denen obs-websocket lauscht."""
+    import asyncio
+
+    me = local_ip()
+    if me.startswith("127."):
+        return []
+    net = ipaddress.ip_network(f"{me}/24", strict=False)
+    sem = asyncio.Semaphore(64)
+
+    async def probe(ip: str):
+        async with sem:
+            try:
+                _, w = await asyncio.wait_for(asyncio.open_connection(ip, port), timeout)
+                w.close()
+                name = ""
+                try:
+                    name = (await asyncio.to_thread(socket.gethostbyaddr, ip))[0]
+                except OSError:
+                    pass
+                return {"ip": ip, "name": name}
+            except (OSError, asyncio.TimeoutError):
+                return None
+
+    found = await asyncio.gather(*(probe(str(h)) for h in net.hosts() if str(h) != me))
+    return [f for f in found if f]
 
 
 def save_config(data: dict) -> Settings:

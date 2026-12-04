@@ -9,7 +9,7 @@ ISO-Spuren laufen parallel, ohne das Spiel spürbar zu bremsen.
 | Einstellung | Wert |
 |---|---|
 | Verbindung | Kabel, 2,5 GbE, gleicher Switch wie der Mac Mini |
-| IP | fest, z. B. `192.168.1.20` (am Router reservieren) |
+| IP | fest, z. B. `192.168.1.20` (am Router reservieren) – im Dashboard unter *Setup → Streaming-PC* eintragen oder per „Im Netzwerk suchen“ finden lassen |
 | Mac Mini | fest, z. B. `192.168.1.50` |
 | Windows-Netzwerkprofil | „Privat“ |
 | Energiesparen der Netzwerkkarte | Geräte-Manager → Netzwerkadapter → Eigenschaften → Energieverwaltung: „Computer kann das Gerät ausschalten“ **aus**; Erweitert: *Energy Efficient Ethernet* **aus** |

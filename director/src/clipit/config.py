@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 DEFAULT_CONFIG = Path("~/ClipIt/clipit.toml").expanduser()
 
@@ -134,9 +136,35 @@ class ChatCfg(BaseModel):
     emotes: dict[str, list[str]] = Field(default_factory=_default_emotes)
 
 
+HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+
+
 class ObsCfg(BaseModel):
-    url: str = "ws://127.0.0.1:4455"
+    """Streaming-PC: IP/Name, obs-websocket-Port und ob nur dieser PC Spuren senden darf."""
+    host: str = ""
+    port: int = Field(4455, ge=1, le=65535)
     sync_media_source: str = "ClipIt Sync"
+    # Nur der Streaming-PC darf Spuren an MediaMTX schicken (sonst das ganze Heimnetz)
+    restrict_sender: bool = False
+    # Veraltet: vollständige WebSocket-Adresse aus älteren Konfigurationen, wird in host/port übernommen
+    url: str = Field("", exclude=True)
+
+    @model_validator(mode="after")
+    def _migrate_url(self) -> "ObsCfg":
+        if self.url and not self.host:
+            parts = urlsplit(self.url)
+            if parts.hostname:
+                self.host = parts.hostname
+                self.port = parts.port or self.port
+        self.url = ""
+        self.host = self.host.strip()
+        if self.host and not HOST_RE.match(self.host):
+            raise ValueError(f"IP/Name des Streaming-PC ungültig: „{self.host}“")
+        return self
+
+    @property
+    def ws_url(self) -> str:
+        return f"ws://{self.host}:{self.port}" if self.host else ""
 
 
 class NotifyCfg(BaseModel):

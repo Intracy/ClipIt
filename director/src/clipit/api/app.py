@@ -334,9 +334,14 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
     async def put_settings(body: SettingsUpdate):
         notes = []
         try:
+            restart_mtx = False
             if body.config is not None:
-                store.save_config(body.config)
+                store.sender_ips(Settings.model_validate(body.config).obs)  # vorab prüfen, bevor etwas geschrieben wird
+                new_cfg = store.save_config(body.config)
                 notes.append("clipit.toml gespeichert")
+                if store.sync_mediamtx_sender(new_cfg.obs):
+                    notes.append("Erlaubte Absender in mediamtx.yml angepasst")
+                    restart_mtx = True
             changed: dict[str, str | None] = {k: v.strip() for k, v in (body.secrets or {}).items()
                                               if k in store.SECRETS and v and v.strip()}
             for k in body.clear or []:
@@ -347,6 +352,8 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
                 notes.append(f"{len(changed)} Zugangsdaten in .env gespeichert")
             if body.mediamtx_password:
                 store.set_mediamtx_password(body.mediamtx_password.strip())
+                restart_mtx = True
+            if restart_mtx:
                 notes.append(store.restart_mediamtx())
         except (ValueError, ValidationError) as e:
             raise HTTPException(400, str(e))
@@ -368,6 +375,11 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         if what in d.monitor.checks and not typed and key == what:
             d.monitor.checks[what].state, d.monitor.checks[what].text, d.monitor.checks[what].checked = c.state, c.text, c.checked
         return {"ok": c.state == "ok", "state": c.state, "text": c.text}
+
+    @app.get("/api/obs/discover")
+    async def obs_discover(port: int = 4455):
+        """Streaming-PC im Netz finden: wer hat den obs-websocket-Port offen?"""
+        return {"mac": store.local_ip(), "found": await store.discover_obs(port)}
 
     @app.get("/api/connections")
     async def connections():

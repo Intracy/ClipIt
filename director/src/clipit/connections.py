@@ -97,13 +97,15 @@ async def check(what: str, cfg: Settings, secret: Callable[[str], str] = saved_s
         return f"Angemeldet als {cfg.twitch.broadcaster_login}" + (" · LIVE" if live else " · offline")
 
     if what == "obs":
+        if not cfg.obs.host:
+            raise Off("IP des Streaming-PC eintragen")
         if director is not None and getattr(director, "obs", None) and director.obs.connected \
                 and secret("OBS_WEBSOCKET_PASSWORD") == saved_secret("OBS_WEBSOCKET_PASSWORD"):
-            return f"Verbunden mit {urlsplit(cfg.obs.url).hostname}"
+            return f"Verbunden mit {urlsplit(cfg.obs.ws_url).hostname}"
         import websockets
 
         try:
-            ws_cm = websockets.connect(cfg.obs.url, open_timeout=4)
+            ws_cm = websockets.connect(cfg.obs.ws_url, open_timeout=4)
             async with ws_cm as ws:
                 hello = json.loads(await asyncio.wait_for(ws.recv(), 4))["d"]
                 ident: dict = {"rpcVersion": 1}
@@ -121,11 +123,11 @@ async def check(what: str, cfg: Settings, secret: Callable[[str], str] = saved_s
                     msg = {}
                 if msg.get("op") != 2:
                     raise ValueError("Anmeldung abgelehnt – WebSocket-Passwort prüfen")
-                return f"Verbunden mit {urlsplit(cfg.obs.url).hostname} (obs-websocket {hello.get('obsWebSocketVersion', '?')})"
+                return f"Verbunden mit {urlsplit(cfg.obs.ws_url).hostname} (obs-websocket {hello.get('obsWebSocketVersion', '?')})"
         except ValueError:
             raise
         except Exception as e:  # noqa: BLE001 – Netzwerk, Zeitüberschreitung, WebSocket-Handshake
-            raise ValueError(f"{urlsplit(cfg.obs.url).hostname} nicht erreichbar – PC an, OBS offen, "
+            raise ValueError(f"{urlsplit(cfg.obs.ws_url).hostname} nicht erreichbar – PC an, OBS offen, "
                              f"WebSocket-Server aktiv? ({e.__class__.__name__})")
 
     if what in ("mediamtx", "inputs"):

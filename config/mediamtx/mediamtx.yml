@@ -19,12 +19,12 @@ apiAddress: 127.0.0.1:9997
 metrics: no
 playback: no
 
-# Wer darf publizieren? Nur der Streaming-PC (IP anpassen!) mit Benutzer/Passwort.
+# Wer darf publizieren? Benutzer clipit mit Passwort – Passwort und erlaubte Absender stellt das Dashboard ein (Setup).
 authMethod: internal
 authInternalUsers:
   - user: clipit
     pass: bitte-aendern          # identisch mit der Server-URL in Source Record
-    ips: ["192.168.1.0/24"]      # LAN; enger: ["192.168.1.20/32"]
+    ips: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]   # Heimnetz; „Nur dieser PC“ im Dashboard setzt die IP des Streaming-PC
     permissions:
       - action: publish
   - user: any
