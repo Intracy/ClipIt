@@ -11,6 +11,35 @@ ISO Gäste          ── nur Discord-Audio          → rtmp://mac:1935/guests
 
 Die ISO-Szenen werden nie live geschaltet. *Source Record* rendert sie im Hintergrund, solange OBS streamt.
 
+## 0. Schnellweg: fertige Szenensammlung und Profil importieren
+
+Im Ordner [`obs/`](../obs) liegen eine importierbare **Szenensammlung** und ein **Profil** – je für 1080p- und 1440p-Canvas.
+Darin ist alles aus den Abschnitten 1–4 schon eingestellt: Szenen, Quellen, Audio-Spuren, Mic-Filter, Sync-Quelle
+und die drei Source-Record-Filter mit NVENC-Einstellungen.
+
+1. **Mit deinen Daten erzeugen** (auf dem Mac Mini, setzt IP und MediaMTX-Passwort ein):
+   ```bash
+   ~/ClipIt/venv/bin/clipit obs-scenes --password '<Passwort aus mediamtx.yml>' --canvas 1440
+   ```
+   Ergebnis in `~/ClipIt/obs/`. Die Dateien im Repo haben Platzhalter (`192.168.1.50`, `BITTE-AENDERN`).
+2. Auf den Streaming-PC kopieren, zusammen mit `clipit-sync.mp4` nach `C:\ClipIt\` (anderer Pfad: `--sync-file`).
+3. OBS: *Profil → Importieren* → Ordner `ClipIt-Profil-1440p` wählen, dann *Profil → ClipIt 1440p*.
+4. OBS: *Szenensammlung → Importieren* → `ClipIt-Szenen-1440p.json` → Haken setzen → *Importieren*,
+   dann *Szenensammlung → ClipIt 1440p*.
+5. **Nachziehen, was OBS nicht übertragen kann**:
+   - *Kamera*: Gerät wählen (Rechtsklick → Eigenschaften).
+   - *Mikrofon*: Gerät wählen, falls nicht das Windows-Standardgerät.
+   - *Discord*: Fenster prüfen (Discord muss laufen).
+   - *Spiel*: Game Capture steht auf „Vollbildanwendung“ mit Spielton. Bei Capture-Karte statt Game Capture:
+     Quelle ersetzen und in den *Erweiterten Audioeigenschaften* auf Spur 1 + 3 legen.
+   - *Einstellungen → Stream*: Twitch verbinden bzw. Stream-Key eintragen (ist bewusst nicht im Profil).
+   - *Werkzeuge → WebSocket-Server-Einstellungen*: aktivieren, Passwort wie in `~/ClipIt/.env`.
+6. Prüfen wie in Abschnitt 5 unten.
+
+Die Live-Szenen (*Gameplay*, *Just Chatting*, *Pause*) sind nur ein Gerüst – baue deine Overlays, Alerts und
+Browser-Quellen dort ein oder übernimm stattdessen die ISO-Szenen in deine bestehende Sammlung (Szenen kopieren
+geht per Rechtsklick → Kopieren/Einfügen nicht über Sammlungen hinweg; dann Abschnitte 2–4 von Hand).
+
 ## 1. Video-Grundeinstellungen
 
 *Einstellungen → Video*

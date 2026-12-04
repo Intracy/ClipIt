@@ -1,5 +1,14 @@
 # OBS-Bausteine
 
+| Datei | Import in OBS |
+|---|---|
+| `ClipIt-Szenen-1080p.json` / `-1440p.json` | *Szenensammlung → Importieren* |
+| `ClipIt-Profil-1080p/` / `-1440p/` | *Profil → Importieren* (Ordner wählen) |
+| `clipit-sync.mp4` | nach `C:\ClipIt\` kopieren, wird von der Quelle „ClipIt Sync“ genutzt |
+
+Die Dateien hier enthalten Platzhalter (Mac `192.168.1.50`, Passwort `BITTE-AENDERN`). Mit deinen Werten erzeugen:
+`clipit obs-scenes --mac <ip> --password <pw> --canvas 1080|1440`. Schritt für Schritt: [docs/03-obs.md](../docs/03-obs.md#0-schnellweg-fertige-szenensammlung-und-profil-importieren).
+
 - `clipit-sync.mp4` – Sync-Medienquelle (3 s Schwarz, bei 1,0 s weißer Blitz mit 100 ms Piepton bei 1 kHz).
   Auf den Streaming-PC kopieren und als Medienquelle **„ClipIt Sync“** in alle ISO-Szenen einfügen.
   Neu erzeugen: `clipit sync-clip <datei>`.

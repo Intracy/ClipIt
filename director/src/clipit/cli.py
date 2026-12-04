@@ -149,6 +149,16 @@ def cmd_demo(cfg, args) -> None:
         cmd_serve(cfg, args)
 
 
+def cmd_obs_scenes(cfg, args) -> None:
+    """Schreibt OBS-Szenensammlung und -Profil mit Mac-IP und MediaMTX-Passwort."""
+    from .obs_export import write
+
+    w, h = (2560, 1440) if args.canvas == "1440" else (1920, 1080)
+    files = write(Path(args.out).expanduser(), args.mac or cfg.server.public_host, args.password, (w, h), args.sync_file)
+    print("\n".join(str(f) for f in files))
+    print("\nOBS: Szenensammlung → Importieren (JSON) · Profil → Importieren (Ordner). Anleitung: docs/03-obs.md")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="clipit", description="Automatische Clips aus dem eigenen Twitch-Stream")
     p.add_argument("-c", "--config", help="Pfad zur clipit.toml (Standard: ~/ClipIt/clipit.toml)")
@@ -170,6 +180,12 @@ def main(argv: list[str] | None = None) -> None:
     rv = sub.add_parser("resolve", help="Clip als Timeline in DaVinci Resolve öffnen")
     rv.add_argument("clip")
     rv.add_argument("--render", action="store_true")
+    ob = sub.add_parser("obs-scenes", help="OBS-Szenensammlung und -Profil zum Importieren erzeugen")
+    ob.add_argument("--mac", help="IP des Mac Mini (Standard: server.public_host)")
+    ob.add_argument("--password", required=True, help="Passwort des Benutzers clipit aus mediamtx.yml")
+    ob.add_argument("--canvas", choices=["1080", "1440"], default="1080", help="Basis-Auflösung in OBS")
+    ob.add_argument("--sync-file", default="C:/ClipIt/clipit-sync.mp4", help="Pfad zum Sync-Clip auf dem Streaming-PC")
+    ob.add_argument("--out", default="~/ClipIt/obs")
     dm = sub.add_parser("demo", help="Demo mit synthetischem Stream starten (ohne OBS)")
     dm.add_argument("--dir", default="~/ClipIt-Demo")
     dm.add_argument("--no-serve", action="store_true")
@@ -178,7 +194,7 @@ def main(argv: list[str] | None = None) -> None:
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = config_mod.load(args.config)
     handlers = {"serve": cmd_serve, "doctor": cmd_doctor, "sync-clip": cmd_sync_clip, "render": cmd_render,
-                "archive": cmd_archive, "final": cmd_final, "ingest": cmd_ingest, "resolve": cmd_resolve, "demo": cmd_demo}
+                "archive": cmd_archive, "final": cmd_final, "ingest": cmd_ingest, "resolve": cmd_resolve, "demo": cmd_demo, "obs-scenes": cmd_obs_scenes}
     rc = handlers[args.cmd](cfg, args)
     sys.exit(rc or 0)
 

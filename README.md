@@ -192,6 +192,9 @@ launchctl kickstart -k gui/$UID/de.uemedia.clipit
 | Source Record | Filter auf jede ISO-Szene: *Stream Mode: Streaming*, Server `rtmp://<mac-ip>:1935`, Key `facecam?user=clipit&pass=…`, NVENC H.264, Keyframe 1 s, Audio-Spur 2/3/4 |
 | WebSocket | *Werkzeuge → WebSocket-Server* an, Passwort wie in `.env` |
 
+**Schneller:** fertige Szenensammlung und Profil importieren – `clipit obs-scenes --password <pw> --canvas 1440` erzeugt beides
+mit deiner Mac-IP; in OBS *Profil → Importieren* und *Szenensammlung → Importieren*. Danach nur noch Kamera, Mikrofon und Twitch-Key wählen.
+
 Ausführlich mit allen Werten: [docs/03-obs.md](docs/03-obs.md) · Kurzfassung: [obs/README.md](obs/README.md)
 
 ### 4 · Stream Deck (optional)

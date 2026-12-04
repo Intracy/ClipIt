@@ -1,0 +1,12 @@
+{
+    "rate_control": "CBR",
+    "bitrate": 8000,
+    "keyint_sec": 2,
+    "preset2": "p6",
+    "tune": "hq",
+    "multipass": "qres",
+    "profile": "high",
+    "bf": 2,
+    "lookahead": false,
+    "psycho_aq": true
+}
