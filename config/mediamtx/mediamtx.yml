@@ -23,7 +23,7 @@ playback: no
 authMethod: internal
 authInternalUsers:
   - user: clipit
-    pass: bitte-aendern          # identisch mit der Server-URL in Source Record
+    pass: "bitte-aendern"          # identisch mit der Server-URL in Source Record
     ips: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]   # Heimnetz; „Nur dieser PC“ im Dashboard setzt die IP des Streaming-PC
     permissions:
       - action: publish

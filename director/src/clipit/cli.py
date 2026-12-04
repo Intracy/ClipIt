@@ -39,7 +39,11 @@ def cmd_doctor(cfg, args) -> int:
         r = httpx.get(cfg.mediamtx.api.rstrip("/") + "/v3/paths/list", timeout=2)
         line(r.status_code == 200, "MediaMTX-API erreichbar")
     except httpx.HTTPError:
-        line(False, "MediaMTX-API erreichbar", "brew services start mediamtx / launchd-Dienst prüfen")
+        # Nicht „brew services start mediamtx“: das startet ein zweites MediaMTX mit Homebrew-Konfiguration,
+        # das Port 1935 belegt und nichts nach ~/ClipIt/recordings aufnimmt.
+        line(False, "MediaMTX-API erreichbar",
+             'launchctl kickstart -k "gui/$UID/de.uemedia.mediamtx" · Fehler in ~/ClipIt/logs/mediamtx.log · '
+             "läuft „brew services“-MediaMTX? → brew services stop mediamtx")
     rec = cfg.paths.path("recordings")
     line(rec.exists(), f"Aufnahmeordner {rec}", "clipit doctor legt ihn mit --fix an")
     if getattr(args, "fix", False):

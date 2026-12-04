@@ -31,7 +31,9 @@ SECRETS = {
 }
 HEADER = ("# ClipIt-Einstellungen – werden vom Dashboard (Setup) geschrieben.\n"
           "# Erklärungen zu allen Werten: config/clipit.example.toml im Repo.\n\n")
-MTX_RE = re.compile(r"(-\s*user:\s*clipit\s*\n\s*pass:\s*)(\S*)")
+# Passwort optional in Anführungszeichen. Geschrieben wird es immer mit: MediaMTX ≥ 1.22 lehnt die ganze
+# Konfiguration ab, wenn YAML ein Passwort als Zahl liest (z. B. 123456, 1e5, 0x1f).
+MTX_RE = re.compile(r"(-\s*user:\s*clipit\s*\n\s*pass:\s*)(\"[^\"\n]*\"|\S*)")
 
 
 def config_path() -> Path:
@@ -101,7 +103,7 @@ def mediamtx_password() -> str:
     if not p.exists():
         return ""
     m = MTX_RE.search(p.read_text(encoding="utf-8"))
-    return m.group(2) if m else ""
+    return m.group(2).strip('"') if m else ""
 
 
 def set_mediamtx_password(password: str) -> bool:
@@ -114,7 +116,7 @@ def set_mediamtx_password(password: str) -> bool:
     if not MTX_RE.search(text):
         raise ValueError("Benutzer „clipit“ in mediamtx.yml nicht gefunden")
     shutil.copy2(p, p.with_name("mediamtx.yml.bak"))
-    p.write_text(MTX_RE.sub(lambda m: m.group(1) + password, text, count=1), encoding="utf-8")
+    p.write_text(MTX_RE.sub(lambda m: f'{m.group(1)}"{password}"', text, count=1), encoding="utf-8")
     return True
 
 

@@ -56,6 +56,28 @@ def test_settings_validation_and_password_rules(tmp_path, cfg, monkeypatch):
     assert not restarts
 
 
+def test_mediamtx_password_quoted(tmp_path, cfg, monkeypatch):
+    """Ein Passwort, das YAML als Zahl liest, darf MediaMTX ≥ 1.22 nicht lahmlegen."""
+    import shutil
+    import subprocess
+
+    setup(tmp_path, cfg, monkeypatch)
+    for pw in ("123456", "1e5000", "0x1f2e"):
+        store.set_mediamtx_password(pw)
+        assert f'pass: "{pw}"' in store.mediamtx_path().read_text()
+        assert store.mediamtx_password() == pw
+    store.set_mediamtx_password("geheim123")  # alter Wert ohne Anführungszeichen wird ebenfalls ersetzt
+    assert store.mediamtx_password() == "geheim123"
+    if shutil.which("mediamtx"):
+        store.set_mediamtx_password("123456")
+        try:
+            out = subprocess.run(["mediamtx", str(store.mediamtx_path())], capture_output=True, text=True, timeout=2)
+            log = out.stdout + out.stderr
+        except subprocess.TimeoutExpired as e:  # läuft = Konfiguration angenommen
+            log = (e.stdout or b"").decode() + (e.stderr or b"").decode()
+        assert "unmarshal" not in log and "not supported" not in log, log
+
+
 def test_obs_export_zip(tmp_path, cfg, monkeypatch):
     _, c, _ = setup(tmp_path, cfg, monkeypatch)
     store.set_mediamtx_password("geheim123")
