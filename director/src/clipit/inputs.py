@@ -88,17 +88,22 @@ class Preview:
         self.proc = None
         self.levels = Levels()
 
+    def command(self) -> list[str]:
+        # -y/-nostdin: das Vorschaubild existiert nach einem Neustart schon – ohne -y fragt FFmpeg nach und bricht ab.
+        # out_range=full: Der MJPEG-Encoder von FFmpeg ≥ 9 lehnt TV-Range-YUV ab (so liefert z. B. VideoToolbox
+        # auf dem Mac); ohne Umrechnung stirbt der Prozess sofort und die Vorschau friert ein.
+        return [media.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-fflags", "nobuffer",
+                "-skip_frame", "nokey", "-i", self.url,
+                "-map", "0:v:0?", "-vf", "scale=640:-2:out_range=full", "-fps_mode", "passthrough", "-q:v", "5",
+                "-f", "image2", "-update", "1", "-atomic_writing", "1", str(self.jpg),
+                "-map", "0:a:0?", "-ac", "2", "-ar", str(RATE), "-f", "s16le", "pipe:1"]
+
     async def _run(self) -> None:
         backoff = 2.0
         while True:
             self.jpg.parent.mkdir(parents=True, exist_ok=True)
-            cmd = [media.FFMPEG, "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer",
-                   "-skip_frame", "nokey", "-i", self.url,
-                   "-map", "0:v:0?", "-vf", "scale=640:-2", "-fps_mode", "passthrough", "-q:v", "5",
-                   "-f", "image2", "-update", "1", "-atomic_writing", "1", str(self.jpg),
-                   "-map", "0:a:0?", "-ac", "2", "-ar", str(RATE), "-f", "s16le", "pipe:1"]
             try:
-                self.proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
+                self.proc = await asyncio.create_subprocess_exec(*self.command(), stdout=asyncio.subprocess.PIPE,
                                                                  stderr=asyncio.subprocess.PIPE)
                 need = BLOCK * 4  # 2 Kanäle × 2 Byte
                 while True:

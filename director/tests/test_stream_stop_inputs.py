@@ -66,3 +66,25 @@ def test_obs_stop_ends_stream(cfg):
     sid2 = d.db.stream_for(time.time(), 90)
     asyncio.run(d.stream_stopped())
     assert d.db.get_stream(sid2)["ended"] is None
+
+
+def test_preview_command_handles_tv_range_and_existing_jpg(tmp_path):
+    """Regression: FFmpeg ≥ 9 lehnt TV-Range-YUV für MJPEG ab, und ein vorhandenes Bild ließ FFmpeg nachfragen –
+    beides ließ den Vorschau-Prozess sofort sterben (Vorschau eingefroren)."""
+    import subprocess
+
+    from clipit import media
+    from clipit.inputs import Preview
+
+    src = tmp_path / "tv.mp4"
+    subprocess.run([media.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=3",
+                    "-f", "lavfi", "-i", "sine=f=440:r=48000:d=3", "-c:v", "libx264", "-g", "30",
+                    "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "aac", "-shortest", str(src)], check=True)
+    jpg = tmp_path / "preview" / "cam.jpg"
+    jpg.parent.mkdir()
+    jpg.write_bytes(b"alt")                      # Bild vom letzten Lauf liegt schon da
+    pv = Preview("facecam", "facecam", str(src), jpg)
+    r = subprocess.run(pv.command(), capture_output=True, timeout=60)
+    assert r.returncode == 0, r.stderr.decode(errors="ignore")[-400:]
+    assert jpg.read_bytes()[:2] == b"\xff\xd8"     # neues JPEG statt des alten Inhalts
+    assert len(r.stdout) >= 2 * 16000 * 2 * 2     # ≥ 2 s Stereo-PCM für die Pegel
