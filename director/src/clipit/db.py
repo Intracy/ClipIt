@@ -138,6 +138,19 @@ class DB:
             row = c.execute(q, (sid, track) if track else (sid,)).fetchone()
         return row["a"], row["b"]
 
+    def transcript_progress(self, sid: str, tracks: list[str]) -> dict[str, dict]:
+        """Je Spur: bis wohin transkribiert ist (Ende des letzten fertigen Segments), wie viele fertig
+        aufgenommene Segmente noch warten und wann das neueste Segment begann."""
+        if not tracks:
+            return {}
+        q = ",".join("?" * len(tracks))
+        with self.conn() as c:
+            rows = c.execute(
+                f"SELECT track, MAX(CASE WHEN transcribed=1 THEN t1 END) AS done, "
+                f"SUM(CASE WHEN transcribed=0 AND t1 IS NOT NULL THEN 1 ELSE 0 END) AS waiting, MAX(t0) AS newest, MIN(t0) AS first "
+                f"FROM segments WHERE stream_id=? AND track IN ({q}) GROUP BY track", (sid, *tracks)).fetchall()
+        return {r["track"]: {"done": r["done"], "waiting": r["waiting"] or 0, "newest": r["newest"], "first": r["first"]} for r in rows}
+
     def last_word_time(self, sid: str) -> float | None:
         with self.conn() as c:
             return c.execute("SELECT MAX(t1) AS m FROM words WHERE stream_id=?", (sid,)).fetchone()["m"]

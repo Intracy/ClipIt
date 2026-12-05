@@ -208,8 +208,7 @@ async def check(what: str, cfg: Settings, secret: Callable[[str], str] = saved_s
             raise ValueError(f"{mod} nicht installiert – pip install 'clipit[{backend}]'")
         lag = None
         if director is not None and director.sid():
-            lw = director.db.last_word_time(director.sid())
-            lag = time.time() - lw if lw else None
+            lag = director.transcript_state(director.sid())["lag_s"]
         if lag is not None and lag > 45:
             raise Warn(f"Transkript hängt {lag:.0f} s hinterher – kleineres Live-Modell wählen")
         return f"{backend} · {cfg.transcribe.live_model.split('/')[-1]}" + (f" · {lag:.0f} s Verzögerung" if lag else "")

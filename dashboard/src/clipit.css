@@ -216,3 +216,22 @@ a.btn { text-decoration: none; }
   .lvl-scale span.minor { display: none; }
   .input-stats dd { white-space: normal; }
 }
+
+/* Rückstand des Live-Transkripts (Live → Live-Transkript) */
+.tx-lag { --c: var(--ok); margin: 8px 0 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  background: color-mix(in srgb, var(--c) 7%, transparent); }
+.tx-lag.warn { --c: var(--warn); } .tx-lag.crit { --c: var(--live); }
+.tx-lag.off { --c: var(--on-surface-variant); display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--on-surface-variant); }
+.tx-lag-head { display: flex; align-items: center; gap: 8px; }
+.tx-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); flex: none; }
+.tx-lag.crit .tx-dot { animation: pulse 1.2s infinite; }
+.tx-lag-state { font-weight: 600; color: var(--c); }
+.tx-lag-val { margin-left: auto; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tx-lag-bar { position: relative; height: 10px; margin-top: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.06); overflow: visible; }
+.tx-lag-fill { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 30%, transparent), var(--c));
+  transition: width 0.45s linear; }
+.tx-lag-min { position: absolute; top: -3px; bottom: -3px; right: 0; border-left: 1px dashed rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.05); border-radius: 0 5px 5px 0; }
+.tx-lag-live { position: absolute; right: -2px; top: -18px; font-family: var(--font-mono); font-size: 9px; letter-spacing: 1px; color: var(--live); }
+.tx-lag-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--on-surface-variant); margin-top: 4px; }
+.tx-lag-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }

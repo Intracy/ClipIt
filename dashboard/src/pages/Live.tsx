@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { StatusData } from '../api';
 import { api, fmtClock } from '../api';
 import { TopBar } from '../App';
 import { go, useLive, useSnack } from '../store';
@@ -24,6 +25,47 @@ function Tile({ icon, label, children, big }: { icon: string; label: string; chi
       <div className="tile-head"><span className="ms" aria-hidden>{icon}</span><span className="label">{label}</span></div>
       {children}
     </section>
+  );
+}
+
+// Rückstand des Live-Transkripts zum Live-Bild: Ampel, Zeitleiste der letzten 2 Minuten und Details je Spur.
+const LAG_WINDOW = 120;
+const TRACK_NAME: Record<string, string> = { facecam: 'Facecam', guests: 'Gäste' };
+const fmtLag = (s: number) => (s < 90 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`);
+
+function TranscriptLag({ s }: { s: StatusData | null }) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now() / 1000), 500); return () => clearInterval(t); }, []);
+  const tr = s?.transcript;
+  if (!s?.stream || !tr || tr.lag_s == null) {
+    return <div className="tx-lag off"><span className="tx-dot" /><span>Kein Live-Signal – Rückstand wird gemessen, sobald Spuren ankommen</span></div>;
+  }
+  // Zwischen zwei Statusmeldungen (alle 2 s) weiterlaufen lassen; jedes fertige Segment setzt ihn wieder zurück
+  const lag = Math.max(0, tr.lag_s + Math.max(0, now - s.t));
+  const min = tr.segment_s;
+  const tone = lag > 60 ? 'crit' : lag > min * 3 ? 'warn' : 'ok';
+  const text = tone === 'ok' ? 'Aktuell' : tone === 'warn' ? 'Leicht verzögert' : 'Hängt hinterher';
+  const pos = Math.max(0, Math.min(100, 100 - (lag / LAG_WINDOW) * 100));
+  const tracks = Object.entries(tr.tracks);
+  return (
+    <div className={`tx-lag ${tone}`} role="status" aria-label={`Transkript ${fmtLag(lag)} hinter dem Live-Bild`}>
+      <div className="tx-lag-head">
+        <span className="tx-dot" />
+        <span className="tx-lag-state">{text}</span>
+        <span className="tx-lag-val mono">{fmtLag(lag)} hinter Live</span>
+      </div>
+      <div className="tx-lag-bar" title={`Untergrenze ${min} s: MediaMTX schreibt ${min}-s-Segmente, erst danach transkribiert Whisper`}>
+        <div className="tx-lag-min" style={{ left: `${100 - (min / LAG_WINDOW) * 100}%` }} />
+        <div className="tx-lag-fill" style={{ width: `${pos}%` }} />
+        <span className="tx-lag-live">LIVE</span>
+      </div>
+      <div className="tx-lag-scale mono"><span>−2 min</span><span>−1 min</span><span>jetzt</span></div>
+      <div className="tx-lag-meta small muted">
+        {tracks.map(([k, v]) => <span key={k}>{TRACK_NAME[k] ?? k} {v.lag_s != null ? fmtLag(Math.max(0, v.lag_s + Math.max(0, now - s.t))) : '–'}</span>)}
+        <span>{tr.waiting ? `${tr.waiting} Segment${tr.waiting === 1 ? '' : 'e'} in Warteschlange` : 'keine Warteschlange'}</span>
+        {tr.last_word_s != null && <span>letztes Wort vor {fmtLag(tr.last_word_s + Math.max(0, now - s.t))}</span>}
+      </div>
+    </div>
   );
 }
 
@@ -147,6 +189,7 @@ export function LivePage() {
         <div className="grid-2">
           <section className="card">
             <span className="label">Live-Transkript</span>
+            <TranscriptLag s={s} />
             <div className="ticker" aria-live="off">
               {transcriptLines(words).reverse().slice(0, 8).map((l) => (
                 <div key={l.t}><span className={`spk${l.speaker !== 'Tobias' ? ' guest' : ''}`}>{l.speaker}</span>{l.text}</div>

@@ -706,10 +706,8 @@ class Director:
         sid = self.sid()
         st = self.db.get_stream(sid) if sid else None
         offsets = self.db.offsets(sid) if sid else {}
-        lag = None
-        if sid:
-            lw = self.db.last_word_time(sid)
-            lag = round(time.time() - lw, 1) if lw else None
+        transcript = self.transcript_state(sid) if sid else None
+        lag = transcript["lag_s"] if transcript else None
         clips = self.db.clips(day=time.strftime("%Y-%m-%d"))
         return {
             "t": time.time(),
@@ -719,6 +717,7 @@ class Director:
             "inputs": self.inputs.snapshot(),
             "offsets_ms": {k: round(v * 1000) for k, v in offsets.items()},
             "transcript_lag_s": lag,
+            "transcript": transcript,
             "render_queue": self.render_q.qsize(),
             "jobs": self.db.jobs(),
             "clips": {s.value: sum(1 for c in clips if c.status == s) for s in Status},
@@ -730,6 +729,32 @@ class Director:
             "moments_waiting": len(self.moments),
             "chat": self.chat_meter.snapshot() if self.chat_meter else None,
             "connections": self.monitor.snapshot(),
+        }
+
+    def transcript_state(self, sid: str) -> dict:
+        """Wie weit das Live-Transkript hinter dem Live-Bild liegt.
+
+        Gemessen am Ende des letzten fertig transkribierten Segments (nicht am letzten Wort – bei Stille
+        entstehen keine Wörter, das Transkript ist trotzdem aktuell). Untergrenze ist die Segmentlänge
+        (MediaMTX schreibt 10-s-Stücke) plus Rechenzeit."""
+        now = time.time()
+        roles = {self.tracks[r]: r for r in ("facecam", "guests") if r in self.tracks}
+        prog = self.db.transcript_progress(sid, list(roles))
+        tracks = {}
+        for path, p in prog.items():
+            if p["newest"] is None or now - p["newest"] > 60:
+                continue  # Spur kommt gerade nicht an – zählt nicht als Rückstand
+            # Noch nichts fertig: Rückstand ab Beginn des ältesten wartenden Segments (≈ Streamstart)
+            ref = p["done"] if p["done"] is not None else p["first"]
+            tracks[roles[path]] = {"lag_s": round(now - ref, 1) if ref else None, "waiting": p["waiting"]}
+        lags = [t["lag_s"] for t in tracks.values() if t["lag_s"] is not None]
+        lw = self.db.last_word_time(sid)
+        return {
+            "lag_s": max(lags) if lags else None,
+            "waiting": sum(t["waiting"] for t in tracks.values()),
+            "tracks": tracks,
+            "last_word_s": round(now - lw, 1) if lw else None,
+            "segment_s": 10,
         }
 
     async def status_loop(self) -> None:

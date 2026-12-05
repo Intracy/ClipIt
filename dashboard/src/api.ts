@@ -47,6 +47,14 @@ export interface InputState {
 
 export interface LevelState { rms: number[]; peak: number[]; hold: number[]; clip: boolean; age: number | null; frame: number }
 
+export interface TranscriptState {
+  lag_s: number | null;           // Rückstand des Transkripts zum Live-Bild (Ende des letzten fertigen Segments)
+  waiting: number;                // fertig aufgenommene Segmente, die noch auf Whisper warten
+  tracks: Record<string, { lag_s: number | null; waiting: number }>;
+  last_word_s: number | null;     // Sekunden seit dem letzten erkannten Wort (bei Stille groß – kein Fehler)
+  segment_s: number;              // Segmentlänge = kleinstmöglicher Rückstand
+}
+
 export interface StatusData {
   t: number;
   stage: string;
@@ -59,6 +67,7 @@ export interface StatusData {
   inputs: InputState[];
   offsets_ms: Record<string, number>;
   transcript_lag_s: number | null;
+  transcript?: TranscriptState | null;
   render_queue: number;
   jobs: Job[];
   clips: Record<Status, number>;
