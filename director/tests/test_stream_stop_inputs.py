@@ -98,3 +98,39 @@ def test_preview_command_requests_hevc_over_rtmp(tmp_path):
     i = cmd.index("-rtmp_enhanced_codecs")
     assert "hvc1" in cmd[i + 1] and "avc1" in cmd[i + 1] and i < cmd.index("-i")
     assert "-rtmp_enhanced_codecs" not in Preview("game", "game", str(tmp_path / "x.mp4"), tmp_path / "g.jpg").command()
+
+
+def test_preview_decodes_all_frames_for_smooth_stream(tmp_path):
+    """Flüssige Vorschau: nicht nur Keyframes, feste Bildrate fürs Dashboard."""
+    from clipit.inputs import PREVIEW_FPS, Preview
+
+    cmd = Preview("game", "game", "rtmp://127.0.0.1:1935/game", tmp_path / "g.jpg").command()
+    assert "-skip_frame" not in cmd
+    assert any(a.startswith(f"fps={PREVIEW_FPS},") for a in cmd)
+
+
+def test_preview_frames_yields_each_new_jpeg_once(tmp_path):
+    import asyncio
+    import os
+
+    from clipit.inputs import Preview
+
+    jpg = tmp_path / "g.jpg"
+    pv = Preview("game", "game", "x", jpg)
+
+    async def run():
+        got = []
+        gen = pv.frames(poll=0.005)
+        jpg.write_bytes(b"\xff\xd8eins")
+        got.append(await gen.__anext__())
+        jpg.write_bytes(b"\xff\xd8zwei")
+        os.utime(jpg, ns=(1, jpg.stat().st_mtime_ns + 1_000_000))   # neue mtime auch bei grober Uhr
+        got.append(await asyncio.wait_for(gen.__anext__(), 1))
+        try:                                                          # ohne neues Bild: nichts
+            await asyncio.wait_for(gen.__anext__(), 0.05)
+            got.append(b"zu viel")
+        except asyncio.TimeoutError:
+            pass
+        return got
+
+    assert asyncio.run(run()) == [b"\xff\xd8eins", b"\xff\xd8zwei"]

@@ -3,15 +3,18 @@
 - Kennzahlen kommen aus der MediaMTX-API (Codec, Auflösung, Profil, Audioformat, Datenrate, Absender,
   Aufnahme, fehlerhafte Frames) und einmal pro halbe Minute aus ffprobe auf dem letzten Segment (Bildrate).
 - Vorschau und Pegel: Pro Spur liest ein FFmpeg-Prozess den Eingang lokal per RTMP von MediaMTX mit.
-  Er dekodiert nur Keyframes (bei 1 s Keyframe-Abstand ein Bild pro Sekunde) und das Audio als 16-kHz-PCM.
-  Das kostet kaum Rechenzeit und läuft nur, solange jemand die Live-Ansicht offen hat.
+  Er dekodiert das Video (auf dem Mac per VideoToolbox), schreibt PREVIEW_FPS kleine JPEGs pro Sekunde und
+  das Audio als 16-kHz-PCM. Das Dashboard bekommt die Bilder als MJPEG-Strom (`/api/inputs/<spur>/live.mjpg`).
+  Das kostet etwa 10 % eines Kerns je Spur und läuft nur, solange jemand die Live-Ansicht offen hat.
 - Beim Streamende trennt `kick_publishers` die ISO-Eingänge, damit die Aufnahme sauber abschließt.
 """
 from __future__ import annotations
 
 import asyncio
+import collections
 import logging
 import math
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +30,7 @@ RATE = 16000
 BLOCK = RATE // 10            # 100 ms je Messwert
 FLOOR_DB = -60.0
 HOLD_S = 1.5
+PREVIEW_FPS = 10
 
 
 def dbfs(x: float) -> float:
@@ -71,6 +75,7 @@ class Preview:
         self.proc: asyncio.subprocess.Process | None = None
         self.task: asyncio.Task | None = None
         self.error = ""
+        self.stderr: collections.deque[str] = collections.deque(maxlen=20)
 
     @property
     def running(self) -> bool:
@@ -95,27 +100,55 @@ class Preview:
         # Enhanced RTMP: Ohne angekündigte Codecs liefert MediaMTX einem RTMP-Leser nur H.264 – bei H.265/AV1
         # aus OBS („skipping track 1 (H265)“) käme nur der Ton an und das Vorschaubild bliebe stehen.
         rtmp = ["-rtmp_enhanced_codecs", "hvc1,avc1,av01,vp09"] if self.url.startswith("rtmp") else []
+        # Alle Frames dekodieren (nicht nur Keyframes), sonst ruckelt die Vorschau mit 1 Bild/s.
+        # VideoToolbox hält das bei drei 1440p-Spuren bei rund 10 % CPU je Spur.
+        hw = ["-hwaccel", "videotoolbox"] if sys.platform == "darwin" else []
         return [media.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-fflags", "nobuffer",
-                *rtmp, "-skip_frame", "nokey", "-i", self.url,
-                "-map", "0:v:0?", "-vf", "scale=640:-2:out_range=full", "-fps_mode", "passthrough", "-q:v", "5",
+                *rtmp, *hw, "-i", self.url,
+                "-map", "0:v:0?", "-vf", f"fps={PREVIEW_FPS},scale=640:-2:out_range=full", "-q:v", "6",
                 "-f", "image2", "-update", "1", "-atomic_writing", "1", str(self.jpg),
                 "-map", "0:a:0?", "-ac", "2", "-ar", str(RATE), "-f", "s16le", "pipe:1"]
+
+    async def _drain(self, proc: asyncio.subprocess.Process) -> None:
+        while line := await proc.stderr.readline():
+            self.stderr.append(line.decode(errors="ignore").strip())
+
+    async def frames(self, poll: float = 0.03):
+        """Jedes neue Vorschaubild genau einmal (für den MJPEG-Strom ans Dashboard)."""
+        last = 0
+        while True:
+            try:
+                m = self.jpg.stat().st_mtime_ns
+                if m != last:
+                    data = self.jpg.read_bytes()
+                    last = m
+                    if data[:2] == b"\xff\xd8":
+                        yield data
+            except OSError:
+                pass
+            await asyncio.sleep(poll)
 
     async def _run(self) -> None:
         backoff = 2.0
         while True:
             self.jpg.parent.mkdir(parents=True, exist_ok=True)
+            self.stderr.clear()
             try:
                 self.proc = await asyncio.create_subprocess_exec(*self.command(), stdout=asyncio.subprocess.PIPE,
                                                                  stderr=asyncio.subprocess.PIPE)
+                # stderr laufend leeren: Decoder-Meldungen (z. B. beim Einstieg mitten in einer GOP) füllen sonst
+                # den Pipe-Puffer, und FFmpeg bleibt hängen – die Vorschau friert ein.
+                drain = asyncio.create_task(self._drain(self.proc))
                 need = BLOCK * 4  # 2 Kanäle × 2 Byte
                 while True:
                     data = await self.proc.stdout.readexactly(need)
                     self.levels.update(np.frombuffer(data, dtype=np.int16).reshape(-1, 2), time.time())
                     backoff = 2.0
             except asyncio.IncompleteReadError:
-                err = (await self.proc.stderr.read()).decode(errors="ignore").strip() if self.proc else ""
-                self.error = err.splitlines()[-1][:200] if err else "Eingang getrennt"
+                if self.proc:
+                    await self.proc.wait()
+                    await drain
+                self.error = self.stderr[-1][:200] if self.stderr else "Eingang getrennt"
             except asyncio.CancelledError:
                 if self.proc and self.proc.returncode is None:
                     self.proc.kill()

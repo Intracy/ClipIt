@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
@@ -397,6 +397,29 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         if not pv or not pv.jpg.exists():
             raise HTTPException(404, "Kein Vorschaubild")
         return FileResponse(pv.jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/inputs/{role}/live.mjpg")
+    async def input_live(role: str, request: Request):
+        """Flüssige Vorschau: jedes neue Vorschaubild als MJPEG-Strom (ein <img> im Dashboard spielt ihn ab).
+        Hält die Vorschau am Laufen, solange der Strom offen ist."""
+        pv = d.inputs.previews.get(role)
+        if not pv:
+            raise HTTPException(404, "Unbekannte Spur")
+
+        async def stream():
+            pinged = 0.0
+            async for jpg in pv.frames():
+                if await request.is_disconnected():
+                    break
+                if time.time() - pinged > 5:
+                    d.inputs.watch()
+                    pinged = time.time()
+                yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
+                       + b"\r\n\r\n" + jpg + b"\r\n")
+
+        d.inputs.watch()
+        return StreamingResponse(stream(), media_type="multipart/x-mixed-replace; boundary=frame",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.get("/api/connections")
     async def connections():
