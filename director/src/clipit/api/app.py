@@ -32,6 +32,17 @@ from ..worker import Director
 
 log = logging.getLogger(__name__)
 DASHBOARD = Path(__file__).resolve().parents[4] / "dashboard" / "dist"
+
+
+class DashboardFiles(StaticFiles):
+    """Dashboard ausliefern: index.html nie aus dem Cache (sonst zeigt der Browser nach einem Update die alte
+    Oberfläche), die Dateien unter /assets tragen einen Hash im Namen und dürfen dauerhaft gecacht werden."""
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        resp = super().file_response(full_path, stat_result, scope, status_code)
+        immutable = "/assets/" in str(full_path).replace("\\", "/")
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable" if immutable else "no-cache"
+        return resp
 COOKIE = "clipit_session"
 LOCAL = {"127.0.0.1", "::1", "localhost"}
 OPEN_PATHS = ("/api/login", "/api/health")
@@ -515,7 +526,7 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
                         headers={"Content-Disposition": f'attachment; filename="ClipIt-OBS-{tag}.zip"'})
 
     if DASHBOARD.exists():
-        app.mount("/", StaticFiles(directory=DASHBOARD, html=True), name="dashboard")
+        app.mount("/", DashboardFiles(directory=DASHBOARD, html=True), name="dashboard")
     else:
         @app.get("/")
         async def no_dashboard():
