@@ -119,6 +119,14 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
     steps: list[Step] = []
     created_inputs: set[str] = set()
     hints: list[str] = []
+    devices: dict[str, str] = {}
+
+    async def device(name: str) -> str:
+        """Gerät bzw. App einer Tonquelle (leer = Standardgerät)."""
+        if name not in devices:
+            st = (await obs.req("GetInputSettings", {"inputName": name})).get("inputSettings", {})
+            devices[name] = str(st.get("device_id") or st.get("application") or st.get("window") or "default")
+        return devices[name]
     routed: dict[str, dict] = {}   # Tonquelle → ihre Audiospuren (bisheriges Routing per Spur 2–6)
     for name, kind in inputs.items():
         if name in (SYNC, BG):
@@ -203,6 +211,15 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
                         hints.append(f"„{name}“ liegt auf Audiospur {track}, hat aber ein Bild – bei Bedarf selbst "
                                      f"in „{scene}“ legen (unter das Hauptbild), sonst fehlt ihr Ton in der ISO.")
                     continue
+                if name in items:
+                    continue
+                dev = await device(name)
+                twin = False
+                for o in items:   # dasselbe Gerät liegt schon (unter anderem Namen) in der Szene – sonst Ton doppelt
+                    if inputs.get(o) == r["kind"] and await device(o) == dev:
+                        twin = True
+                if twin:
+                    continue
                 put(name, False)
         for name in sorted(hidden & items):
             if inputs.get(name) in AUDIO_KINDS or name == SYNC:
@@ -248,8 +265,8 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
                                "filterSettings": settings}))
 
     # Neue Quellen: OBS schaltet sonst alle 6 Spuren ein – im Stream-Mix (Spur 1) nur Ton-Platzhalter
-    # (zählt nur, wenn die Quelle auch in der Hauptszene liegt); Kamera-Platzhalter und Hintergrund ohne Spur.
-    for src in sorted(created_inputs):
+    # (zählt nur, wenn die Quelle auch in der Hauptszene liegt); Kamera-Platzhalter ohne Spur.
+    for src in sorted(created_inputs - {BG}):   # Farbfläche hat keinen Ton
         iso = next((i for i in isos if (i.get("obs_source") or i["name"]) == src), {})
         want = {1} if iso.get("audio_only") else set()
         steps.append(Step(f"„{src}“: {'nur Audiospur 1 (Stream-Mix)' if want else 'keine Audiospur'}", "SetInputAudioTracks",

@@ -22,6 +22,7 @@ class FakeObs:
                         for s, p, t in (("ISO Facecam", "facecam", 2), ("ISO Game", "game", 3), ("ISO Gäste", "guests", 4))}
         self.log = []
         self.hidden = set()
+        self.settings = {}
 
     async def req(self, typ, data=None, ok_codes=()):
         d = data or {}
@@ -42,6 +43,8 @@ class FakeObs:
         if typ == "GetSourceFilterList":
             return {"filters": [{"filterName": n, "filterKind": "source_record_filter", "filterSettings": st}
                                 for n, st in self.filters.get(d["sourceName"], {}).items()]}
+        if typ == "GetInputSettings":
+            return {"inputSettings": self.settings.get(d["inputName"], {})}
         if typ == "GetInputAudioTracks":
             if d["inputName"] not in self.tracks:
                 raise ValueError("OBS GetInputAudioTracks: The specified input does not support audio.")
@@ -128,3 +131,14 @@ def test_routed_audio_moves_into_iso_scene_and_audio_only_core():
     assert game["resolution"] == "320x180" and game["bitrate"] == 150 and game["encoder"] == "apple_hevc"
     assert obs.filters["ISO Facecam"]["ClipIt → facecam"].get("resolution") != "320x180"
     assert again == []
+
+
+def test_same_mic_under_other_name_is_not_added_twice():
+    obs = FakeObs()
+    obs.inputs |= {"Mikrofon": "coreaudio_input_capture", "Audioeingabeaufnahme": "coreaudio_input_capture"}
+    obs.tracks["Mikrofon"] = {str(t): t in (1, 2) for t in range(1, 7)}
+    obs.tracks["Audioeingabeaufnahme"] = {str(t): True for t in range(1, 7)}
+    obs.settings = {"Mikrofon": {"device_id": "default"}, "Audioeingabeaufnahme": {}}   # beide Standardmikro
+    obs.scenes["ISO Facecam"].append("Audioeingabeaufnahme")
+    steps, _ = asyncio.run(plan(obs, Tracks().info(), "10.0.0.5", "pw123456"))
+    assert not any("„Mikrofon“ in" in s.text for s in steps)
