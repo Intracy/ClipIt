@@ -244,3 +244,4 @@ a.btn { text-decoration: none; }
 .iso-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px 14px; align-items: end; }
 .input-audio { background: radial-gradient(circle at 50% 45%, rgba(183, 148, 255, 0.14), #0b0912 70%); }
 .input-audio .ms { color: var(--primary); }
+.obs-steps { margin: 8px 0 16px; padding-left: 22px; max-height: 50vh; overflow: auto; font-size: 14px; line-height: 1.6; }

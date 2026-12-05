@@ -494,6 +494,7 @@ function ObsExport({ ready, extras, unsaved }: { ready: boolean; extras: number;
   const off = !ready || unsaved;
   return (
     <div className="list">
+      <ObsDirect disabled={off} />
       <span className="label" style={{ marginTop: 8 }}>OBS-Szenensammlung erzeugen</span>
       <div className="iso-grid">
         <label className="field"><span>Streaming-PC</span>
@@ -512,6 +513,57 @@ function ObsExport({ ready, extras, unsaved }: { ready: boolean; extras: number;
         Mit der IP dieses Mac Mini und dem Empfangs-Passwort. Import: OBS → Szenensammlung → Importieren.
         OBS zeigt immer nur eine Szenensammlung: „Nur ISO-Szenen“ eignet sich als Vorlage oder für ein zweites OBS – für den Alltag die komplette Sammlung nehmen.
       </span>
+    </div>
+  );
+}
+
+// ISO-Szenen direkt im laufenden OBS anlegen: erst Plan holen (nur lesen), anzeigen, nach Bestätigung ausführen
+interface IsoPlan { info: { platform: string; obs: string; canvas: string; encoder: string }; steps: { text: string }[]; done: string[] }
+function ObsDirect({ disabled }: { disabled: boolean }) {
+  const [state, setState] = useState<null | 'loading' | 'applying' | { plan: IsoPlan; result?: IsoPlan } | { error: string }>(null);
+  const call = async (method: 'GET' | 'POST') => {
+    const r = await fetch('/api/obs/iso-setup', { method });
+    const j = await r.json();
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail));
+    return j as IsoPlan;
+  };
+  const check = async () => {
+    setState('loading');
+    try { setState({ plan: await call('GET') }); } catch (e) { setState({ error: String((e as Error).message ?? e) }); }
+  };
+  const run = async (plan: IsoPlan) => {
+    setState('applying');
+    try { setState({ plan, result: await call('POST') }); } catch (e) { setState({ error: String((e as Error).message ?? e) }); }
+  };
+  const busy = state === 'loading' || state === 'applying';
+  return (
+    <div className="list">
+      <span className="label" style={{ marginTop: 8 }}>ISO-Szenen direkt in OBS anlegen</span>
+      <button className="btn" style={{ alignSelf: 'flex-start' }} disabled={disabled || busy} onClick={check}>
+        <span className={`ms${busy ? ' spin' : ''}`}>{busy ? 'progress_activity' : 'add_to_queue'}</span>
+        {state === 'loading' ? 'Prüfe OBS …' : state === 'applying' ? 'Lege an …' : 'In OBS anlegen'}
+      </button>
+      <span className="hint">Über die WebSocket-Verbindung zum Streaming-PC: legt fehlende ISO-Szenen, Quellen und Source-Record-Filter an. Zeigt vorher, was sich ändert; löscht nie etwas.</span>
+      {state && typeof state === 'object' && 'error' in state && <div className="test-result bad"><span className="ms">error</span>{state.error}</div>}
+      {state && typeof state === 'object' && 'plan' in state && !state.result && (
+        <div className="scrim" onClick={() => setState(null)}>
+          <div className="dialog" role="dialog" aria-label="Änderungen in OBS" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+            <h2>ISO-Szenen in OBS anlegen</h2>
+            <p className="small muted">OBS {state.plan.info.obs} · {state.plan.info.platform === 'mac' ? 'Mac' : 'Windows'} · Canvas {state.plan.info.canvas} · Encoder {state.plan.info.encoder}</p>
+            {state.plan.steps.length ? (
+              <ol className="obs-steps">{state.plan.steps.map((st, i) => <li key={i}>{st.text}</li>)}</ol>
+            ) : <p>Alles schon eingerichtet – nichts zu tun.</p>}
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button className="btn text" onClick={() => setState(null)}>{state.plan.steps.length ? 'Abbrechen' : 'Schließen'}</button>
+              {state.plan.steps.length > 0 && <button className="btn" onClick={() => run(state.plan)}><span className="ms">check</span>{state.plan.steps.length} Änderungen ausführen</button>}
+            </div>
+          </div>
+        </div>
+      )}
+      {state && typeof state === 'object' && 'result' in state && state.result && (
+        <div className="test-result ok"><span className="ms">check_circle</span>
+          {state.result.done.length ? `${state.result.done.length} Änderungen in OBS ausgeführt. Platzhalter-Quellen in OBS noch auf das richtige Gerät stellen.` : 'Alles schon eingerichtet.'}</div>
+      )}
     </div>
   );
 }

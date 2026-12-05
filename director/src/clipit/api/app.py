@@ -436,6 +436,41 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
     async def connections_refresh(key: str = ""):
         return await d.monitor.refresh([key] if key else None)
 
+    def mac_ip() -> str:
+        host = cfg.server.public_host
+        return store.local_ip() if not host or host.endswith(".local") else host  # OBS braucht eine sichere IP
+
+    async def iso_setup(do: bool) -> dict:
+        from ..config import secret as saved
+        from ..obs_setup import ObsClient, apply, plan
+
+        if not cfg.obs.host:
+            raise HTTPException(400, "Kein Streaming-PC eingetragen – Setup → Streaming-PC")
+        pw = store.mediamtx_password()
+        if not pw:
+            raise HTTPException(400, "Kein Empfangs-Passwort – Setup → Empfang aus OBS")
+        try:
+            async with ObsClient(cfg.obs.host, cfg.obs.port, saved("OBS_WEBSOCKET_PASSWORD")) as obs:
+                steps, info = await plan(obs, cfg.tracks.info(), mac_ip(), pw)
+                done = await apply(obs, steps) if do else []
+        except (OSError, TimeoutError) as e:
+            raise HTTPException(502, f"OBS nicht erreichbar ({cfg.obs.host}:{cfg.obs.port}): {e}")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if do and done:
+            await d.log(f"OBS eingerichtet: {len(done)} Änderungen an den ISO-Szenen")
+        return {"info": info, "steps": [s.public() for s in steps], "done": done}
+
+    @app.get("/api/obs/iso-setup")
+    async def obs_iso_plan():
+        """Nur lesen: was „ISO-Szenen in OBS anlegen“ ändern würde."""
+        return await iso_setup(False)
+
+    @app.post("/api/obs/iso-setup")
+    async def obs_iso_apply():
+        """Legt fehlende ISO-Szenen, Quellen und Source-Record-Filter im laufenden OBS an."""
+        return await iso_setup(True)
+
     @app.get("/api/obs/export")
     async def obs_export(canvas: str = "1440", sync_file: str = "", platform: str = "windows", iso: bool = False,
                          codec: str = "h264"):
@@ -453,9 +488,7 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         if not pw:
             raise HTTPException(400, "Kein Empfangs-Passwort in mediamtx.yml – erst unter Setup → Empfang setzen")
         size = (2560, 1440) if canvas == "1440" else (1920, 1080)
-        host = cfg.server.public_host
-        if not host or host.endswith(".local"):
-            host = store.local_ip()      # OBS braucht eine IP, die es sicher erreicht
+        host = mac_ip()
         sync = sync_file or ("~/ClipIt/clipit-sync.mp4" if platform == "mac" else "C:/ClipIt/clipit-sync.mp4")
         buf = io.BytesIO()
         with tempfile.TemporaryDirectory() as tmp:
