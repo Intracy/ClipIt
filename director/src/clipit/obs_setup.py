@@ -8,10 +8,15 @@ Je ISO-Spur (feste und zusätzliche aus dem Setup):
   - Szene „ISO <Name>“ anlegen, falls sie fehlt
   - die OBS-Quelle hineinlegen (fehlt sie in OBS, wird ein Platzhalter angelegt: Kamera bzw. Mikrofon;
     bei Facecam/Game/Gäste nur, wenn die eingestellte Quelle in OBS existiert)
-  - „ClipIt Sync“ hineinlegen (für die Sync-Messung) und dessen Ton auf die Audiospur der ISO legen
-  - Source-Record-Filter „ClipIt → <pfad>“ anlegen; gibt es ihn schon, nur Adresse, Passwort und Audiospur
-    aktualisieren (eigene Bitrate/Encoder-Einstellungen bleiben)
-  - Audiospur der Quelle einschalten (andere Spuren bleiben, wie sie sind)
+  - „ClipIt Sync“ hineinlegen (für die Sync-Messung)
+  - Tonquellen, die bisher über die Audiospur der ISO (2/3/4 …) kamen, in die ISO-Szene legen
+  - Source-Record-Filter „ClipIt → <pfad>“ anlegen; gibt es ihn schon, nur Adresse, Passwort, Tonquelle und
+    (bei „Nur Ton“) Bildgröße/Bitrate aktualisieren – eigene Encoder-Einstellungen bleiben
+
+Ton: Der Filter nimmt den Ton der ISO-Szene selbst auf („different_audio“ aus). Eine OBS-Audiospur enthält nur
+Quellen, die gerade live (in der Programmszene) sind – mit Audiospur hätte die ISO beim Szenenwechsel den Ton der
+neuen Hauptszene bekommen. Szenen-Ton dagegen mischt Source Record aus den Quellen der ISO-Szene, egal welche
+Szene live ist.
 Vorhandene Szenen, Quellen und Filter werden nie gelöscht.
 """
 from __future__ import annotations
@@ -25,6 +30,13 @@ from .signals.obs import auth_string
 
 SYNC = "ClipIt Sync"
 BG = "ClipIt ISO-Hintergrund"
+# Quellen nur mit Ton (ohne Bild) – dürfen sichtbar in jeder ISO-Szene liegen, ohne das Bild zu stören
+AUDIO_KINDS = {"coreaudio_input_capture", "coreaudio_output_capture", "sck_audio_capture", "wasapi_input_capture",
+               "wasapi_output_capture", "wasapi_process_output_capture", "pulse_input_capture", "pulse_output_capture",
+               "alsa_input_capture", "jack_output_capture"}
+# Bildgröße/Bitrate des Filters bei „Nur Ton“ bzw. wieder mit Bild
+AUDIO_ONLY_VIDEO = {"bitrate": 150, "scale": True, "resolution": "320x180", "frame_rate_divisor": 30}
+FULL_VIDEO = {"bitrate": 12000, "scale": True, "resolution": "1920x1080", "frame_rate_divisor": 1}
 
 
 @dataclass
@@ -106,7 +118,18 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
 
     steps: list[Step] = []
     created_inputs: set[str] = set()
-    track_bits: dict[str, set[int]] = {}
+    hints: list[str] = []
+    routed: dict[str, dict] = {}   # Tonquelle → ihre Audiospuren (bisheriges Routing per Spur 2–6)
+    for name, kind in inputs.items():
+        if name in (SYNC, BG):
+            continue
+        try:
+            tr = (await obs.req("GetInputAudioTracks", {"inputName": name})).get("inputAudioTracks", {})
+        except ValueError:      # Quelle ohne Ton (z. B. Kamera, Bild, Text)
+            continue
+        on = {int(t) for t, v in tr.items() if v}
+        if on & {2, 3, 4, 5, 6} and not {2, 3, 4, 5, 6} <= on:   # alle Spuren an = OBS-Standard, nicht geroutet
+            routed[name] = {"kind": kind, "tracks": on}
 
     def need_kind(kind: str) -> str:
         kid, ver = ox.KINDS[platform][kind]
@@ -123,8 +146,12 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
         if new_scene:
             steps.append(Step(f"Szene „{scene}“ anlegen", "CreateScene", {"sceneName": scene}))
         items: set[str] = set()
+        hidden: set[str] = set()
         if not new_scene:
-            items = {i["sourceName"] for i in (await obs.req("GetSceneItemList", {"sceneName": scene})).get("sceneItems", [])}
+            for i in (await obs.req("GetSceneItemList", {"sceneName": scene})).get("sceneItems", []):
+                items.add(i["sourceName"])
+                if i.get("sceneItemEnabled") is False:
+                    hidden.add(i["sourceName"])
 
         def put(source: str, fit: bool) -> None:
             if source in items:
@@ -160,16 +187,27 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
                                       {"sceneName": scene, "sourceName": src, "w": W, "h": H}))
             else:
                 put(src, not audio_only)
-            if track > 1:
-                track_bits.setdefault(src, set()).add(track)
         elif iso.get("obs_source") in inputs:
             # Feste ISOs: Quelle nur hineinlegen, wenn es sie in OBS gibt – keine Platzhalter und keine
             # Änderung an ihren Audiospuren (die Zuordnung 2/3/4 hat der Streamer in OBS selbst eingerichtet).
             put(iso["obs_source"], iso["role"] != "guests")
         if SYNC in inputs:
             put(SYNC, True)
-            if track > 1:
-                track_bits.setdefault(SYNC, set()).add(track)
+        # Bisheriges Routing übernehmen: was auf der Audiospur dieser ISO lag, gehört jetzt in die Szene
+        if track > 1:
+            for name, r in routed.items():
+                if track not in r["tracks"]:
+                    continue
+                if r["kind"] not in AUDIO_KINDS:
+                    if name not in items:
+                        hints.append(f"„{name}“ liegt auf Audiospur {track}, hat aber ein Bild – bei Bedarf selbst "
+                                     f"in „{scene}“ legen (unter das Hauptbild), sonst fehlt ihr Ton in der ISO.")
+                    continue
+                put(name, False)
+        for name in sorted(hidden & items):
+            if inputs.get(name) in AUDIO_KINDS or name == SYNC:
+                steps.append(Step(f"„{name}“ in „{scene}“ einblenden (ausgeblendete Quellen haben keinen Ton)",
+                                  "enable", {"sceneName": scene, "sourceName": name}))
 
         # Source-Record-Filter
         fname = f"ClipIt → {path}"
@@ -179,12 +217,22 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
                 if f.get("filterKind") == "source_record_filter":
                     existing[f["filterName"]] = f["filterSettings"]
         conn = {"server": f"rtmp://{mac_ip}:1935", "key": f"{path}?user=clipit&pass={password}",
-                "audio_track": track, "different_audio": True, "stream_mode": 2}
+                "different_audio": False, "stream_mode": 2}
         if fname in existing:
             cur = existing[fname]
-            if any(cur.get(k) != v for k, v in conn.items()):
-                steps.append(Step(f"Filter „{fname}“: Adresse, Passwort und Audiospur {track} aktualisieren",
-                                  "SetSourceFilterSettings",
+            what = []
+            if any(cur.get(k) != conn[k] for k in ("server", "key", "stream_mode")):
+                what.append("Adresse und Passwort")
+            if cur.get("different_audio", False):
+                what.append("Ton aus der ISO-Szene statt Audiospur")
+            if audio_only and cur.get("resolution") != AUDIO_ONLY_VIDEO["resolution"]:
+                conn |= AUDIO_ONLY_VIDEO
+                what.append("nur Ton (Mini-Bild, 150 kbit/s)")
+            elif not audio_only and iso["role"] != "guests" and cur.get("resolution") == AUDIO_ONLY_VIDEO["resolution"]:
+                conn |= FULL_VIDEO
+                what.append("wieder mit Bild (1080p)")
+            if what:
+                steps.append(Step(f"Filter „{fname}“: {', '.join(what)}", "SetSourceFilterSettings",
                                   {"sourceName": scene, "filterName": fname, "filterSettings": conn, "overlay": True}))
         else:
             if audio_only:
@@ -199,31 +247,16 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
                               {"sourceName": scene, "filterName": fname, "filterKind": "source_record_filter",
                                "filterSettings": settings}))
 
-    # Neue Quellen: OBS schaltet sonst alle 6 Spuren ein – der Ton landete dann auch in Facecam/Game/Gäste-ISO.
-    # Daher genau festlegen: Audio-ISO auch im Stream-Mix (Spur 1), Kamera-Platzhalter nur auf ihrer Spur.
-    for src in created_inputs - {BG}:
-        iso = next(i for i in isos if (i.get("obs_source") or i["name"]) == src)
-        want = set(track_bits.get(src, set())) | ({1} if iso.get("audio_only") else set())
-        steps.append(Step(f"„{src}“: nur Audiospur {', '.join(map(str, sorted(want)))}", "SetInputAudioTracks",
+    # Neue Quellen: OBS schaltet sonst alle 6 Spuren ein – im Stream-Mix (Spur 1) nur Ton-Platzhalter
+    # (zählt nur, wenn die Quelle auch in der Hauptszene liegt); Kamera-Platzhalter und Hintergrund ohne Spur.
+    for src in sorted(created_inputs):
+        iso = next((i for i in isos if (i.get("obs_source") or i["name"]) == src), {})
+        want = {1} if iso.get("audio_only") else set()
+        steps.append(Step(f"„{src}“: {'nur Audiospur 1 (Stream-Mix)' if want else 'keine Audiospur'}", "SetInputAudioTracks",
                           {"inputName": src, "inputAudioTracks": {str(t): t in want for t in range(1, 7)}}))
-    if BG in created_inputs:
-        steps.append(Step(f"„{BG}“: keine Audiospur", "SetInputAudioTracks",
-                          {"inputName": BG, "inputAudioTracks": {str(t): False for t in range(1, 7)}}))
-    # Vorhandene Quellen: nur fehlende Spuren einschalten (übrige Zuordnung bleibt, wie sie ist)
-    for src, tracks in track_bits.items():
-        if src in created_inputs:
-            continue
-        if src in inputs:
-            cur = (await obs.req("GetInputAudioTracks", {"inputName": src})).get("inputAudioTracks", {})
-            missing = sorted(t for t in tracks if not cur.get(str(t)))
-        else:
-            missing = sorted(tracks)
-        if missing:
-            steps.append(Step(f"„{src}“: Audiospur {', '.join(map(str, missing))} einschalten", "SetInputAudioTracks",
-                              {"inputName": src, "inputAudioTracks": {str(t): True for t in missing}}))
 
     info = {"platform": platform, "obs": version.get("obsVersion"), "canvas": f"{W}×{H}", "codec": codec,
-            "encoder": (enc or {}).get("encoder") or ox.ENCODERS[(platform, codec)][0]}
+            "encoder": (enc or {}).get("encoder") or ox.ENCODERS[(platform, codec)][0], "hints": hints}
     return steps, info
 
 
@@ -241,6 +274,10 @@ async def apply(obs: ObsClient, steps: list[Step]) -> list[str]:
                 "sceneItemTransform": {"positionX": 0, "positionY": 0, "alignment": 5,
                                        "boundsType": "OBS_BOUNDS_SCALE_INNER", "boundsAlignment": 0,
                                        "boundsWidth": s.data["w"], "boundsHeight": s.data["h"]}})
+        elif s.request == "enable":
+            item = await obs.req("GetSceneItemId", {"sceneName": s.data["sceneName"], "sourceName": s.data["sourceName"]})
+            await obs.req("SetSceneItemEnabled", {"sceneName": s.data["sceneName"], "sceneItemId": item["sceneItemId"],
+                                                  "sceneItemEnabled": True})
         else:
             await obs.req(s.request, s.data)
         done.append(s.text)

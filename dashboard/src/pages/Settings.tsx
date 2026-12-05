@@ -120,7 +120,11 @@ const SECTIONS: Section[] = [
   {
     id: 'ordner', title: 'Archiv & Ordner', icon: 'folder', test: 'archive', fields: [
       { k: 'paths.archive', label: 'NAS-Archiv', type: 'text', help: 'Eingehängte Synology-Freigabe, z. B. /Volumes/ClipIt-Archiv' },
-      { k: 'archive.combine', label: 'Pro Spur eine durchgehende Videodatei archivieren', type: 'bool', help: 'Verlustfrei aus den 10-s-Segmenten zusammengefügt. Bei einer Unterbrechung entsteht ab dort eine zweite Datei. Aus = Einzelsegmente.' },
+      { k: 'archive.combine', label: 'Pro Spur eine durchgehende Videodatei archivieren', type: 'bool', help: 'Aus den 10-s-Segmenten zusammengefügt. Bei einer Unterbrechung entsteht ab dort eine zweite Datei. Aus = Einzelsegmente (unverändert).' },
+      { k: 'archive.compress', label: 'ISO-Videos vor dem Archivieren komprimieren (Web-Qualität)', type: 'bool', help: 'HEVC per Hardware-Encoder, Ton unverändert. Spart etwa 75 % Platz gegenüber den Live-ISOs. Gilt für „eine Datei pro Spur“.' },
+      { k: 'archive.video_bitrate', label: 'Video-Bitrate im Archiv', type: 'text', help: '5M = guter Kompromiss für 1080p30 (ca. 2,2 GB pro Stunde und Spur). 3M kleiner, 8M fast verlustfrei.' },
+      { k: 'archive.max_height', label: 'Maximale Höhe im Archiv (px)', type: 'number', step: 1, min: 360, max: 2160 },
+      { k: 'archive.fps', label: 'Bildrate im Archiv', type: 'number', step: 1, min: 15, max: 60 },
       { k: 'paths.ready', label: 'Ordner „Bereit zum Posten“', type: 'text' },
       { k: 'paths.recordings', label: 'Aufnahmen (muss zu mediamtx.yml passen)', type: 'text' },
     ],
@@ -409,16 +413,16 @@ interface ExtraIso {
   id: string; name: string; audio_only: boolean; obs_source: string; audio_track: number;
   transcribe: boolean; speaker: string; mix: boolean; volume: number;
 }
-interface CoreIso { name: string; obs_source: string; transcribe: boolean; speaker: string; mix: boolean; volume: number }
+interface CoreIso { name: string; obs_source: string; transcribe: boolean; speaker: string; mix: boolean; volume: number; audio_only: boolean }
 // Feste ISOs: Pfad und OBS-Audiospur bleiben fest (Layouts, Sync und OBS-Vorlagen bauen darauf), der Rest ist einstellbar
 const CORE_ISOS: [string, string, number, string][] = [
   ['facecam', 'Kamera + Mikrofon', 2, 'video_camera_front'], ['game', 'Spiel mit Spielton', 3, 'stadia_controller'],
   ['guests', 'Discord-Ton', 4, 'groups'],
 ];
 const CORE_FALLBACK: Record<string, CoreIso> = {
-  facecam: { name: 'Facecam', obs_source: 'Kamera', transcribe: true, speaker: 'Tobias', mix: true, volume: 1 },
-  game: { name: 'Game', obs_source: 'Spiel', transcribe: false, speaker: 'Game', mix: true, volume: 1 },
-  guests: { name: 'Gäste (Discord)', obs_source: 'Discord', transcribe: true, speaker: 'Gäste', mix: true, volume: 1 },
+  facecam: { name: 'Facecam', obs_source: 'Kamera', transcribe: true, speaker: 'Tobias', mix: true, volume: 1, audio_only: false },
+  game: { name: 'Game', obs_source: 'Spiel', transcribe: false, speaker: 'Game', mix: true, volume: 1, audio_only: false },
+  guests: { name: 'Gäste (Discord)', obs_source: 'Discord', transcribe: true, speaker: 'Gäste', mix: true, volume: 1, audio_only: false },
 };
 const slug = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss')
   .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
@@ -453,6 +457,7 @@ function IsoCard({ draft, set }: { draft: Cfg; set: (k: string, v: unknown) => v
               <div className="row">
                 <span className="ms" aria-hidden>{icon}</span>
                 <span className="grow"><b>{c.name || CORE_FALLBACK[cid].name}</b> <span className="mono small muted">/{cid}</span> <span className="muted small">· {what}</span></span>
+                {c.audio_only && <span className="chip selected" style={{ height: 24 }}>nur Ton</span>}
                 <span className="chip" style={{ height: 24 }} title="Feste Spur – Pfad und Audiospur lassen sich nicht ändern">
                   <span className="ms" style={{ fontSize: 16 }}>lock</span>Spur {tr}</span>
               </div>
@@ -463,6 +468,8 @@ function IsoCard({ draft, set }: { draft: Cfg; set: (k: string, v: unknown) => v
                 <label className="field"><span>Lautstärke im Clip ({Math.round(vol * 100)} %)</span>
                   <input type="range" min={0} max={game ? 1 : 2} step={0.05} value={vol}
                     onChange={(ev) => (game ? set('render.game_volume', Number(ev.target.value)) : up('volume', Number(ev.target.value)))} /></label>
+                {cid !== 'guests' && <label className="switch" title="Bild wird nicht genutzt: keine Layouts mit dieser Spur, Source Record sendet nur ein Mini-Bild">
+                  <input type="checkbox" checked={c.audio_only} onChange={(ev) => up('audio_only', ev.target.checked)} />Nur Ton (Audio-ISO)</label>}
                 <label className="switch"><input type="checkbox" checked={c.mix} onChange={(ev) => up('mix', ev.target.checked)} />Ton in Clips mischen</label>
                 <label className="switch"><input type="checkbox" checked={c.transcribe} onChange={(ev) => up('transcribe', ev.target.checked)} />Live transkribieren</label>
                 {c.transcribe && <label className="field"><span>Sprechername im Transkript{cid === 'facecam' ? ' (Hauptsprecher)' : ''}</span>
@@ -547,7 +554,7 @@ function ObsExport({ ready, extras, unsaved }: { ready: boolean; extras: number;
 }
 
 // ISO-Szenen direkt im laufenden OBS anlegen: erst Plan holen (nur lesen), anzeigen, nach Bestätigung ausführen
-interface IsoPlan { info: { platform: string; obs: string; canvas: string; encoder: string }; steps: { text: string }[]; done: string[] }
+interface IsoPlan { info: { platform: string; obs: string; canvas: string; encoder: string; hints?: string[] }; steps: { text: string }[]; done: string[] }
 function ObsDirect({ disabled }: { disabled: boolean }) {
   const [state, setState] = useState<null | 'loading' | 'applying' | { plan: IsoPlan; result?: IsoPlan } | { error: string }>(null);
   const call = async (method: 'GET' | 'POST') => {
@@ -572,7 +579,8 @@ function ObsDirect({ disabled }: { disabled: boolean }) {
         <span className={`ms${busy ? ' spin' : ''}`}>{busy ? 'progress_activity' : 'add_to_queue'}</span>
         {state === 'loading' ? 'Prüfe OBS …' : state === 'applying' ? 'Lege an …' : 'In OBS anlegen'}
       </button>
-      <span className="hint">Über die WebSocket-Verbindung zum Streaming-PC: legt fehlende ISO-Szenen, Quellen und Source-Record-Filter an. Zeigt vorher, was sich ändert; löscht nie etwas.</span>
+      <span className="hint">Über die WebSocket-Verbindung zum Streaming-PC: legt fehlende ISO-Szenen, Quellen und Source-Record-Filter an. Zeigt vorher, was sich ändert; löscht nie etwas.
+        Die ISOs nehmen den Ton ihrer eigenen Szene auf – so bleibt er richtig, egal welche Szene gerade live ist.</span>
       {state && typeof state === 'object' && 'error' in state && <div className="test-result bad"><span className="ms">error</span>{state.error}</div>}
       {state && typeof state === 'object' && 'plan' in state && !state.result && (
         <div className="scrim" onClick={() => setState(null)}>
@@ -582,6 +590,7 @@ function ObsDirect({ disabled }: { disabled: boolean }) {
             {state.plan.steps.length ? (
               <ol className="obs-steps">{state.plan.steps.map((st, i) => <li key={i}>{st.text}</li>)}</ol>
             ) : <p>Alles schon eingerichtet – nichts zu tun.</p>}
+            {!!state.plan.info.hints?.length && <ul className="small muted" style={{ margin: 0 }}>{state.plan.info.hints.map((h, i) => <li key={i}>{h}</li>)}</ul>}
             <div className="row" style={{ justifyContent: 'flex-end' }}>
               <button className="btn text" onClick={() => setState(null)}>{state.plan.steps.length ? 'Abbrechen' : 'Schließen'}</button>
               {state.plan.steps.length > 0 && <button className="btn" onClick={() => run(state.plan)}><span className="ms">check</span>{state.plan.steps.length} Änderungen ausführen</button>}

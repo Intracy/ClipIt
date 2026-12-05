@@ -500,7 +500,8 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         sync = sync_file or ("~/ClipIt/clipit-sync.mp4" if platform == "mac" else "C:/ClipIt/clipit-sync.mp4")
         buf = io.BytesIO()
         with tempfile.TemporaryDirectory() as tmp:
-            files = write(Path(tmp), host, pw, size, sync, platform, cfg.tracks.extra, iso, codec)
+            files = write(Path(tmp), host, pw, size, sync, platform, cfg.tracks.extra, iso, codec,
+                          [r for r, c in cfg.tracks.core.items() if c.audio_only])
             with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
                 for f in files:
                     z.write(f, f.relative_to(tmp))

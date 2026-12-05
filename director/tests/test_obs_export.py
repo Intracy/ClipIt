@@ -20,7 +20,7 @@ def test_collection_structure_and_routing():
         f = by[scene]["filters"][0]["settings"]
         assert f["server"] == "rtmp://10.0.0.5:1935" and f["key"] == f"{path}?user=clipit&pass=geheim"
         assert f["stream_mode"] == 2 and f["record_mode"] == 0 and f["keyint_sec"] == 1
-        assert f["different_audio"] and f["audio_track"] == track
+        assert not f["different_audio"] and f["audio_track"] == track   # Ton aus der ISO-Szene selbst
         assert "ClipIt Sync" in [i["name"] for i in by[scene]["settings"]["items"]]
     assert [s["name"] for s in d["scene_order"]][0] == "Live – Gameplay"
 

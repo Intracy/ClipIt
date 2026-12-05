@@ -1,9 +1,10 @@
 """Tagesarchiv auf die Synology: Rohsegmente, Clips, Transkript und Rezepte, mit Prüfsumme.
 
 Ablage: <archiv>/<YYYY>/<YYYY-MM-DD_HHMM>/
-  spuren/facecam.mp4       Rohmaterial je Spur als EINE Datei, verlustfrei aus den 10-s-Segmenten
-  spuren/game.mp4          zusammengefügt (Stream-Copy, keine Neukodierung). Bei einer Unterbrechung
-  spuren/guests.mp4        oder einem Formatwechsel entsteht ab dort <spur>_teil2.mp4 usw.
+  spuren/facecam.mp4       Rohmaterial je Spur als EINE Datei aus den 10-s-Segmenten. Mit [archive] compress
+  spuren/game.mp4          (Standard) wird das Bild web-tauglich neu kodiert (HEVC, max. 1080p30, 5 Mbit/s),
+  spuren/guests.mp4        der Ton kopiert; sonst verlustfrei per Stream-Copy. Bei einer Unterbrechung
+                           oder einem Formatwechsel entsteht ab dort <spur>_teil2.mp4 usw.
   clips/<id>.mp4           alle gerenderten Clips (freigegeben und abgelehnt)
   stream.json              Transkript, Signale, Rezepte und die Startzeit jeder Spur-Datei
   SHA256SUMS               Prüfsummen
@@ -90,8 +91,23 @@ def plan_runs(segments: list[dict], gap_s: float = 1.0) -> list[list[dict]]:
     return runs
 
 
-def combine_track(segments: list[dict], track: str, dest: Path, workdir: Path) -> list[dict]:
-    """Fügt die Segmente einer Spur verlustfrei (ohne Neukodierung) zu einer Datei pro Abschnitt zusammen."""
+def web_encode_args(sig: tuple, opts) -> list[str] | None:
+    """FFmpeg-Videoeinstellungen für die Archivfassung – oder None, wenn sich Neukodieren nicht lohnt
+    (Ton-ISO mit Mini-Bild, ohne Bild, oder schon klein)."""
+    v = next((x for x in sig if x[0] == "v"), None)
+    if not opts or not getattr(opts, "compress", False) or not v or not v[3] or v[3] < 480:
+        return None
+    vf = f"fps={opts.fps},scale=-2:'min(ih,{opts.max_height})':flags=lanczos,format=yuv420p"
+    if media.has_encoder("hevc_videotoolbox"):
+        enc = ["-c:v", "hevc_videotoolbox", "-b:v", opts.video_bitrate, "-tag:v", "hvc1", "-allow_sw", "1"]
+    else:
+        enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24"]
+    return ["-vf", vf, *enc, "-g", str(opts.fps * 2)]
+
+
+def combine_track(segments: list[dict], track: str, dest: Path, workdir: Path, compress=None) -> list[dict]:
+    """Fügt die Segmente einer Spur zu einer Datei pro Abschnitt zusammen – verlustfrei oder (compress =
+    ArchiveCfg mit compress=True) mit web-tauglich neu kodiertem Bild."""
     probed = []
     for seg in segments:
         src = Path(seg["path"])
@@ -107,21 +123,30 @@ def combine_track(segments: list[dict], track: str, dest: Path, workdir: Path) -
         part = target.with_name(target.name + ".part")
         lst = workdir / f"archive_{track}_{n}.txt"
         media.write_concat_list([s["path"] for s in run], lst)
-        media.run([media.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
-                   "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", "-f", "mp4", str(part)], timeout=7200)
         expected = sum(s["duration"] for s in run)
+        web = web_encode_args(run[0]["sig"], compress)
+        if web:
+            cmd = [media.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
+                   "-map", "0:v:0", "-map", "0:a?", *web, "-c:a", "copy", "-movflags", "+faststart", "-f", "mp4", str(part)]
+        else:
+            cmd = [media.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
+                   "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", "-f", "mp4", str(part)]
+        media.run(cmd, timeout=max(7200, int(expected * 3) + 600))
         got = media.duration(part)
         if abs(got - expected) > max(1.5, expected * 0.005):
             part.unlink(missing_ok=True)
             raise ArchiveError(f"{name}: Länge {got:.1f} s statt {expected:.1f} s – Segmente bleiben erhalten")
         check = _probe_segment(part)
-        if not check or check["streams"] != run[0]["streams"]:
+        # Beim Neukodieren ändern sich Codec und Auflösung – geprüft wird, dass Bild und Ton noch da sind
+        if not check or sorted(x[0] for x in check["sig"]) != sorted(x[0] for x in run[0]["sig"]):
             part.unlink(missing_ok=True)
             raise ArchiveError(f"{name}: Spuren fehlen nach dem Zusammenfügen – Segmente bleiben erhalten")
         part.replace(target)
         v = next((x for x in run[0]["sig"] if x[0] == "v"), None)
         a = next((x for x in run[0]["sig"] if x[0] == "a"), None)
-        out.append({"track": track, "file": name, "start": run[0]["t0"],
+        if web:
+            v = next((x for x in check["sig"] if x[0] == "v"), v)
+        out.append({"track": track, "file": name, "start": run[0]["t0"], "compressed": bool(web),
                     "start_local": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(run[0]["t0"])),
                     "duration": round(got, 3), "segments": len(run),
                     "video": f"{v[1]} {v[2]}×{v[3]}" if v else None, "audio": f"{a[1]} {a[2]} Hz {a[3]} ch" if a else None})
@@ -147,7 +172,8 @@ def archive_stream(db: DB, cfg: Settings, sid: str, force: bool = False, progres
         work.mkdir(parents=True, exist_ok=True)
         tracks = sorted({s["track"] for s in segments})
         for i, track in enumerate(tracks):
-            combined += combine_track([s for s in segments if s["track"] == track], track, dest / "spuren", work)
+            combined += combine_track([s for s in segments if s["track"] == track], track, dest / "spuren", work,
+                                      cfg.archive)
             if progress:
                 progress(0.8 * (i + 1) / max(1, len(tracks)))
     else:

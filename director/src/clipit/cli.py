@@ -160,7 +160,8 @@ def cmd_obs_scenes(cfg, args) -> None:
 
     w, h = (2560, 1440) if args.canvas == "1440" else (1920, 1080)
     files = write(Path(args.out).expanduser(), args.mac or cfg.server.public_host, args.password, (w, h), args.sync_file,
-                  args.platform, cfg.tracks.extra, args.iso_only, args.codec)
+                  args.platform, cfg.tracks.extra, args.iso_only, args.codec,
+                  [r for r, c in cfg.tracks.core.items() if c.audio_only])
     print("\n".join(str(f) for f in files))
     print("\nOBS: Szenensammlung → Importieren (JSON) · Profil → Importieren (Ordner). Anleitung: docs/03-obs.md")
 

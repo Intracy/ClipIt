@@ -42,6 +42,8 @@ class CoreIso(BaseModel):
     speaker: str = ""             # Sprechername im Transkript (Facecam = Hauptsprecher, eigene Untertitelfarbe)
     mix: bool = True              # Ton in die Clips mischen
     volume: float = Field(1.0, ge=0, le=2)
+    # Nur den Ton nutzen (z. B. Facecam ohne Kamera): Bild wird nicht gerendert, Source Record sendet ein Mini-Bild
+    audio_only: bool = False
 
 
 CORE_DEFAULTS = {
@@ -157,6 +159,8 @@ class Tracks(BaseModel):
         return self.core["facecam"].speaker
 
     def audio_only(self, role: str) -> bool:
+        if role in self.core:
+            return self.core[role].audio_only
         e = self.extra_by_id(role)
         return bool(e and e.audio_only)
 
@@ -164,6 +168,12 @@ class Tracks(BaseModel):
 class ArchiveCfg(BaseModel):
     # Segmente einer Spur beim Archivieren verlustfrei zu einer Datei zusammenfügen (statt vieler 10-s-Dateien)
     combine: bool = True
+    # Videospuren dabei web-tauglich neu kodieren (HEVC per VideoToolbox): ca. 4–5× kleiner als die
+    # 20-Mbit/s-ISOs, für Nachbearbeitung und Social-Clips weiterhin gut. Ton wird unverändert übernommen.
+    compress: bool = True
+    video_bitrate: str = "5M"     # bei 1080p30 ein guter Kompromiss aus Größe und Qualität (~2,2 GB/h)
+    max_height: int = Field(1080, ge=360, le=2160)
+    fps: int = Field(30, ge=15, le=60)
 
 
 class StreamCfg(BaseModel):

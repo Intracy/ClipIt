@@ -116,7 +116,8 @@ def source_record(name: str, mac: str, path: str, password: str, track: int, bit
         "multipass": "disabled" if low_latency else "qres",
         "profile": "high",
         "bf": 0 if low_latency else 2,
-        "different_audio": True,
+        # Ton der ISO-Szene selbst aufnehmen – eine OBS-Audiospur enthielte nur, was gerade live ist
+        "different_audio": False,
         "audio_track": track,
         "audio_bitrate": audio_kbps,
         "frame_rate_divisor": divisor,
@@ -135,8 +136,10 @@ def source_record(name: str, mac: str, path: str, password: str, track: int, bit
 
 def scene_collection(mac: str = "192.168.1.50", password: str = "BITTE-AENDERN", canvas: tuple[int, int] = (1920, 1080),
                      sync_file: str = "C:/ClipIt/clipit-sync.mp4", name: str = "ClipIt", platform: str = "windows",
-                     extra: list | None = None, iso_only: bool = False, codec: str = "h264") -> dict:
-    """extra: zusätzliche ISO-Spuren (config.ExtraIso oder dicts mit denselben Feldern)."""
+                     extra: list | None = None, iso_only: bool = False, codec: str = "h264",
+                     audio_only_core: tuple[str, ...] | list[str] = ()) -> dict:
+    """extra: zusätzliche ISO-Spuren (config.ExtraIso oder dicts mit denselben Feldern).
+    audio_only_core: feste Spuren mit „Nur Ton“ (facecam/game) – deren Filter sendet nur ein Mini-Bild."""
     if platform not in KINDS:
         raise ValueError(f"Plattform „{platform}“ unbekannt (mac oder windows)")
     K = KINDS[platform]
@@ -218,17 +221,22 @@ def scene_collection(mac: str = "192.168.1.50", password: str = "BITTE-AENDERN",
         ]),
     ]
     # ISO-Szenen: werden nie live geschaltet, Source Record rendert sie im Hintergrund
+    def core_rec(name_: str, path: str, track: int, bitrate: int, resolution: str | None) -> dict:
+        if path in audio_only_core:
+            return source_record(name_, path=path, track=track, bitrate=150, resolution="320x180", divisor=30,
+                                 audio_kbps=160, preset="p1", low_latency=True, **rec)
+        return source_record(name_, path=path, track=track, bitrate=bitrate, resolution=resolution, **rec)
+
     iso = [
         _scene("ISO Facecam", [
             _item(1, "Kamera", 0, 0, W, H),
             _item(2, "Mikrofon", 0, 0, 0, 0),
             _item(3, "ClipIt Sync", 0, 0, W, H),
-        ], filters=[source_record("ClipIt → facecam", path="facecam", track=2, bitrate=20000,
-                                  resolution="1920x1080", **rec)]),
+        ], filters=[core_rec("ClipIt → facecam", "facecam", 2, 20000, "1920x1080")]),
         _scene("ISO Game", [
             _item(1, "Spiel", 0, 0, W, H),
             _item(2, "ClipIt Sync", 0, 0, W, H),
-        ], filters=[source_record("ClipIt → game", path="game", track=3, bitrate=40000, resolution=None, **rec)]),
+        ], filters=[core_rec("ClipIt → game", "game", 3, 40000, None)]),
         _scene("ISO Gäste", [
             _item(1, "Hintergrund", 0, 0, W, H),
             _item(2, "Gäste-Bild", W * 0.25, H * 0.42, W * 0.5, H * 0.16),
@@ -341,7 +349,8 @@ Track4Name=Discord
 
 
 def write(out: Path, mac: str, password: str, canvas: tuple[int, int], sync_file: str, platform: str = "windows",
-          extra: list | None = None, iso_only: bool = False, codec: str = "h264") -> list[Path]:
+          extra: list | None = None, iso_only: bool = False, codec: str = "h264",
+          audio_only_core: tuple[str, ...] | list[str] = ()) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     tag = f"{canvas[1]}p"
     written = []
@@ -349,7 +358,7 @@ def write(out: Path, mac: str, password: str, canvas: tuple[int, int], sync_file
     coll = out / f"ClipIt-{kind}-{tag}.json"
     coll.write_text(json.dumps(scene_collection(mac, password, canvas, sync_file,
                                                 f"ClipIt {'ISO ' if iso_only else ''}{tag}", platform, extra,
-                                                iso_only, codec),
+                                                iso_only, codec, audio_only_core),
                                indent=4, ensure_ascii=False), encoding="utf-8")
     written.append(coll)
     if iso_only:
