@@ -159,7 +159,8 @@ def cmd_obs_scenes(cfg, args) -> None:
     from .obs_export import write
 
     w, h = (2560, 1440) if args.canvas == "1440" else (1920, 1080)
-    files = write(Path(args.out).expanduser(), args.mac or cfg.server.public_host, args.password, (w, h), args.sync_file)
+    files = write(Path(args.out).expanduser(), args.mac or cfg.server.public_host, args.password, (w, h), args.sync_file,
+                  args.platform, cfg.tracks.extra, args.iso_only, args.codec)
     print("\n".join(str(f) for f in files))
     print("\nOBS: Szenensammlung → Importieren (JSON) · Profil → Importieren (Ordner). Anleitung: docs/03-obs.md")
 
@@ -191,6 +192,9 @@ def main(argv: list[str] | None = None) -> None:
     ob.add_argument("--canvas", choices=["1080", "1440"], default="1080", help="Basis-Auflösung in OBS")
     ob.add_argument("--sync-file", default="C:/ClipIt/clipit-sync.mp4", help="Pfad zum Sync-Clip auf dem Streaming-PC")
     ob.add_argument("--out", default="~/ClipIt/obs")
+    ob.add_argument("--platform", choices=["windows", "mac"], default="windows", help="Betriebssystem des Streaming-PC")
+    ob.add_argument("--codec", choices=["h264", "hevc"], default="h264", help="ISO-Encoder (hevc nur auf dem Mac)")
+    ob.add_argument("--iso-only", action="store_true", help="nur die ISO-Szenen (inkl. zusätzlicher ISOs)")
     dm = sub.add_parser("demo", help="Demo mit synthetischem Stream starten (ohne OBS)")
     dm.add_argument("--dir", default="~/ClipIt-Demo")
     dm.add_argument("--no-serve", action="store_true")

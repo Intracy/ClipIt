@@ -53,7 +53,7 @@ def pick_video_encoder(cfg: RenderCfg) -> list[str]:
 
 
 def build_command(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCfg, workdir: Path, out: Path,
-                  game_volume: float | None = None) -> tuple[list[str], str]:
+                  game_volume: float | None = None, extra: list | None = None) -> tuple[list[str], str]:
     """Erzeugt den FFmpeg-Aufruf und den Inhalt der ASS-Datei."""
     workdir.mkdir(parents=True, exist_ok=True)
     W, H, fps = cfg.width, cfg.height, cfg.fps
@@ -89,7 +89,9 @@ def build_command(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCf
         else:
             filters.append(f"{vparts[0]}null[v{i}]")
         aparts = []
-        for track, vol in (("facecam", 1.0), ("game", gv), ("guests", 1.0)):
+        mix = [("facecam", 1.0), ("game", gv), ("guests", 1.0)] + \
+            [(e.id, e.volume) for e in (extra or []) if e.mix and e.id in sources]
+        for track, vol in mix:
             if track in idx and media.has_audio(sources[track].segments[0]["path"]):
                 lbl = f"a{i}{track}"
                 filters.append(f"[{idx[track]}:a]asetpts=PTS-STARTPTS,aresample=48000,volume={vol}[{lbl}]")
@@ -130,10 +132,12 @@ def build_command(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCf
     return args, ass
 
 
-def render(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCfg, workdir: Path, out: Path) -> Path:
+def render(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCfg, workdir: Path, out: Path,
+           extra: list | None = None) -> Path:
+    """extra: zusätzliche ISO-Spuren (config.ExtraIso); deren Ton wird mit „mix“ in den Clip gemischt."""
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".part.mp4")
-    args, _ = build_command(recipe, sources, cfg, workdir, tmp)
+    args, _ = build_command(recipe, sources, cfg, workdir, tmp, extra=extra)
     media.run(args, timeout=900, cwd=workdir)
     tmp.replace(out)
     return out

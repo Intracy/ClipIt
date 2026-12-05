@@ -6,6 +6,13 @@ Szenensammlung (Szenensammlung → Importieren):
 Quellen: Kamera, Spiel (Game Capture mit Ton), Mikrofon, Discord, Desktop-Audio, ClipIt Sync
 Audio-Spuren: 1 = Stream-Mix, 2 = Mic, 3 = Game, 4 = Discord.
 
+Zusätzliche ISO-Spuren aus dem Setup bekommen je eine eigene Szene „ISO <Name>“ mit Source-Record-Filter
+(Audiospur 5/6 oder fest zugewiesen). Audio-only-ISOs schicken ein Mini-Bild (320×180, 2 fps) mit, weil Source Record
+immer ein Video braucht; ClipIt nutzt davon nur den Ton.
+
+platform="mac" erzeugt macOS-Quellen (AVFoundation, ScreenCaptureKit, CoreAudio) und Apple-VideoToolbox-Encoder,
+"windows" DirectShow/WASAPI und NVENC. iso_only=True liefert nur die ISO-Szenen und ihre Quellen.
+
 Profil (Profil → Importieren, Ordner wählen): Video 60 fps, erweiterte Ausgabe, NVENC für Twitch,
 Audiospuren 1–4 für Aufnahmen.
 """
@@ -17,6 +24,26 @@ from pathlib import Path
 
 # Bitmasken der Audio-Spuren in OBS (Spur 1 = 1, Spur 2 = 2, Spur 3 = 4, Spur 4 = 8)
 T1, T2, T3, T4 = 1, 2, 4, 8
+
+
+def bit(track: int) -> int:
+    return 1 << (track - 1)
+
+
+# Quellentypen je Plattform: (id, versioned_id)
+KINDS = {
+    "windows": {"camera": ("dshow_input", None), "game": ("game_capture", None), "mic": ("wasapi_input_capture", None),
+                "app_audio": ("wasapi_process_output_capture", None), "desktop": ("wasapi_output_capture", None),
+                "text": ("text_gdiplus", "text_gdiplus_v3")},
+    "mac": {"camera": ("av_capture_input", "av_capture_input_v2"), "game": ("screen_capture", None),
+            "mic": ("coreaudio_input_capture", None), "app_audio": ("sck_audio_capture", None),
+            "desktop": ("coreaudio_output_capture", None), "text": ("text_ft2_source", "text_ft2_source_v2")},
+}
+# Source-Record-Encoder (Werte so, wie das Plugin sie speichert – auf dem Mac aus OBS ausgelesen)
+ENCODERS = {("windows", "h264"): ("nvenc", None, "high"),
+            ("mac", "h264"): ("apple_h264", 0x61766331, "high"),    # 'avc1'
+            ("mac", "hevc"): ("apple_hevc", 0x68766331, "main")}    # 'hvc1'
+
 ALIGN_TOP_LEFT = 5
 OBS_VERSION = (31 << 24)  # „gespeichert mit OBS 31“ – ältere Versionen passen Einstellungen beim Laden an
 BOUNDS_SCALE_INNER = 2
@@ -69,7 +96,7 @@ def _audio_item(item_id: int, source: str) -> dict:
 
 def source_record(name: str, mac: str, path: str, password: str, track: int, bitrate: int,
                   resolution: str | None, divisor: int = 1, audio_kbps: int = 192, preset: str = "p5",
-                  low_latency: bool = False) -> dict:
+                  low_latency: bool = False, platform: str = "windows", codec: str = "h264") -> dict:
     """Source-Record-Filter: streamt die Szene per RTMP an MediaMTX auf dem Mac Mini.
 
     Die Encoder-Werte (rate_control, bitrate, keyint_sec …) liest Source Record direkt aus den Filter-Einstellungen.
@@ -80,7 +107,7 @@ def source_record(name: str, mac: str, path: str, password: str, track: int, bit
         "replay_buffer": False,
         "server": f"rtmp://{mac}:1935",
         "key": f"{path}?user=clipit&pass={password}",
-        "encoder": "nvenc",          # Source Record wählt obs_nvenc_h264_tex (OBS ≥ 31) bzw. jim_nvenc
+        "encoder": "nvenc",          # Windows: Source Record wählt obs_nvenc_h264_tex (OBS ≥ 31) bzw. jim_nvenc
         "rate_control": "CBR",
         "bitrate": bitrate,
         "keyint_sec": 1,
@@ -97,45 +124,84 @@ def source_record(name: str, mac: str, path: str, password: str, track: int, bit
         "resolution": resolution or "",
         "scale_type": 4,             # Lanczos
     }
+    if (platform, codec) not in ENCODERS:
+        raise ValueError(f"Codec {codec} für {platform} nicht unterstützt (Windows: h264, Mac: h264 oder hevc)")
+    enc, fourcc, prof = ENCODERS[(platform, codec)]
+    settings["encoder"], settings["profile"] = enc, prof
+    if fourcc:
+        settings["codec_type"] = fourcc
     return _filter(name, "source_record_filter", settings)
 
 
 def scene_collection(mac: str = "192.168.1.50", password: str = "BITTE-AENDERN", canvas: tuple[int, int] = (1920, 1080),
-                     sync_file: str = "C:/ClipIt/clipit-sync.mp4", name: str = "ClipIt") -> dict:
+                     sync_file: str = "C:/ClipIt/clipit-sync.mp4", name: str = "ClipIt", platform: str = "windows",
+                     extra: list | None = None, iso_only: bool = False, codec: str = "h264") -> dict:
+    """extra: zusätzliche ISO-Spuren (config.ExtraIso oder dicts mit denselben Feldern)."""
+    if platform not in KINDS:
+        raise ValueError(f"Plattform „{platform}“ unbekannt (mac oder windows)")
+    K = KINDS[platform]
     W, H = canvas
+    extra = [e if isinstance(e, dict) else e.model_dump() for e in (extra or [])]
+    rec = dict(mac=mac, password=password, platform=platform, codec=codec)
+
+    def src(name_: str, kind: str, settings: dict, **kw) -> dict:
+        kid, ver = K[kind]
+        return _source(name_, kid, settings, versioned=ver, **kw)
+
+    def text(name_: str, txt: str, size: int, color: int) -> dict:
+        font = {"face": "Space Grotesk", "size": size, "style": "Bold", "flags": 1}
+        st = {"text": txt, "font": font, "color": color} if platform == "windows" else \
+            {"text": txt, "font": font, "color1": color, "color2": color}
+        return src(name_, "text", st)
+
+    cam = {"video_device_id": "", "res_type": 1, "resolution": "1920x1080", "frame_interval": 166666,
+           "audio_output_mode": 0, "active": True, "deactivate_when_not_showing": False} if platform == "windows" else {}
+    game = {"capture_mode": "any_fullscreen", "capture_audio": True, "capture_cursor": False,
+            "allow_transparency": False} if platform == "windows" else {"type": 0, "show_cursor": False}
+    mic = {"device_id": "default", "use_device_timing": False} if platform == "windows" else {"device_id": "default"}
+    discord = {"window": "Discord:Chrome_WidgetWin_1:Discord.exe", "priority": 2} if platform == "windows" else \
+        {"type": 1, "application": "com.hnc.Discord"}
+    sync_mix = T2 | T3 | T4
+    for e in extra:
+        if e["audio_track"] > 1:
+            sync_mix |= bit(e["audio_track"])
+
     sources = [
-        _source("Kamera", "dshow_input", {"video_device_id": "", "res_type": 1, "resolution": "1920x1080",
-                                          "frame_interval": 166666, "audio_output_mode": 0,
-                                          "active": True, "deactivate_when_not_showing": False}),
-        _source("Spiel", "game_capture", {"capture_mode": "any_fullscreen", "capture_audio": True,
-                                          "capture_cursor": False, "allow_transparency": False},
-                mixers=T1 | T3),
-        _source("Mikrofon", "wasapi_input_capture", {"device_id": "default", "use_device_timing": False},
-                mixers=T1 | T2,
-                filters=[_filter("Rauschunterdrückung", "noise_suppress_filter", {"method": "rnnoise"},
-                                 "noise_suppress_filter_v2"),
-                         _filter("Kompressor", "compressor_filter", {"ratio": 4.0, "threshold": -18.0,
-                                                                      "attack_time": 6, "release_time": 60,
-                                                                      "output_gain": 0.0}),
-                         _filter("Limiter", "limiter_filter", {"threshold": -3.0, "release_time": 60})]),
-        _source("Discord", "wasapi_process_output_capture",
-                {"window": "Discord:Chrome_WidgetWin_1:Discord.exe", "priority": 2}, mixers=T1 | T4),
-        _source("Desktop-Audio (Musik, Alerts)", "wasapi_output_capture", {"device_id": "default"}, mixers=T1),
+        src("Kamera", "camera", cam),
+        src("Spiel", "game", game, mixers=T1 | T3),
+        src("Mikrofon", "mic", mic, mixers=T1 | T2,
+            filters=[_filter("Rauschunterdrückung", "noise_suppress_filter", {"method": "rnnoise"},
+                             "noise_suppress_filter_v2"),
+                     _filter("Kompressor", "compressor_filter", {"ratio": 4.0, "threshold": -18.0,
+                                                                  "attack_time": 6, "release_time": 60,
+                                                                  "output_gain": 0.0}),
+                     _filter("Limiter", "limiter_filter", {"threshold": -3.0, "release_time": 60})]),
+        src("Discord", "app_audio", discord, mixers=T1 | T4),
+        src("Desktop-Audio (Musik, Alerts)", "desktop", {"device_id": "default"}, mixers=T1),
         _source("ClipIt Sync", "ffmpeg_source", {"is_local_file": True, "local_file": sync_file, "looping": False,
                                                  "restart_on_activate": False, "clear_on_media_end": True,
                                                  "close_when_inactive": False, "hw_decode": False},
-                mixers=T2 | T3 | T4),
-        _source("Pause-Text", "text_gdiplus", {"text": "Gleich geht's weiter", "font": {"face": "Space Grotesk",
-                "size": 96, "style": "Bold", "flags": 1}, "color": 0xFFFF94B7, "align": "center",
-                "valign": "center"}, versioned="text_gdiplus_v3"),
-        _source("Gäste-Bild", "text_gdiplus", {"text": "Gäste (Discord)", "font": {"face": "Space Grotesk",
-                "size": 64, "style": "Bold", "flags": 1}, "color": 0xFFE8E03D}, versioned="text_gdiplus_v3"),
+                mixers=sync_mix),
+        text("Pause-Text", "Gleich geht's weiter", 96, 0xFFFF94B7),
+        text("Gäste-Bild", "Gäste (Discord)", 64, 0xFFE8E03D),
         _source("Hintergrund", "color_source", {"color": 0xFF0B0607, "width": W, "height": H},
                 versioned="color_source_v3"),
     ]
+    known = {x["name"] for x in sources}
+    # Quellen für zusätzliche ISOs: vorhandene wiederverwenden, sonst Platzhalter anlegen (Gerät in OBS wählen)
+    for e in extra:
+        if e["obs_source"] in known:
+            continue
+        mix = bit(e["audio_track"]) | (T1 if e["audio_only"] else 0)
+        sources.append(src(e["obs_source"], "mic", {"device_id": "default"}, mixers=mix) if e["audio_only"]
+                       else src(e["obs_source"], "camera", cam, mixers=bit(e["audio_track"])))
+        known.add(e["obs_source"])
+        if not e["audio_only"]:
+            sources.append(text(f"{e['name']} – Beschriftung", e["name"], 64, 0xFFB794FF))
+
     audio = ["Mikrofon", "Discord", "Desktop-Audio (Musik, Alerts)"]
     cam_w, cam_h = W * 0.28, H * 0.28
-    scenes = [
+    live = [
         _scene("Live – Gameplay", [
             _item(1, "Spiel", 0, 0, W, H),
             _item(2, "Kamera", W - cam_w - W * 0.02, H - cam_h - H * 0.03, cam_w, cam_h),
@@ -150,26 +216,50 @@ def scene_collection(mac: str = "192.168.1.50", password: str = "BITTE-AENDERN",
             _item(2, "Pause-Text", W * 0.2, H * 0.4, W * 0.6, H * 0.2),
             *[_audio_item(3 + i, a) for i, a in enumerate(audio[1:])],
         ]),
-        # ISO-Szenen: werden nie live geschaltet, Source Record rendert sie im Hintergrund
+    ]
+    # ISO-Szenen: werden nie live geschaltet, Source Record rendert sie im Hintergrund
+    iso = [
         _scene("ISO Facecam", [
             _item(1, "Kamera", 0, 0, W, H),
-            _item(2, "ClipIt Sync", 0, 0, W, H),
-        ], filters=[source_record("ClipIt → facecam", mac, "facecam", password, 2, 20000, "1920x1080")]),
+            _item(2, "Mikrofon", 0, 0, 0, 0),
+            _item(3, "ClipIt Sync", 0, 0, W, H),
+        ], filters=[source_record("ClipIt → facecam", path="facecam", track=2, bitrate=20000,
+                                  resolution="1920x1080", **rec)]),
         _scene("ISO Game", [
             _item(1, "Spiel", 0, 0, W, H),
             _item(2, "ClipIt Sync", 0, 0, W, H),
-        ], filters=[source_record("ClipIt → game", mac, "game", password, 3, 40000, None)]),  # Game in voller Canvas-Auflösung
+        ], filters=[source_record("ClipIt → game", path="game", track=3, bitrate=40000, resolution=None, **rec)]),
         _scene("ISO Gäste", [
             _item(1, "Hintergrund", 0, 0, W, H),
             _item(2, "Gäste-Bild", W * 0.25, H * 0.42, W * 0.5, H * 0.16),
-            _item(3, "ClipIt Sync", 0, 0, W, H),
-        ], filters=[source_record("ClipIt → guests", mac, "guests", password, 4, 500, "640x360", divisor=6,
-                                  audio_kbps=128, preset="p1", low_latency=True)]),
+            _item(3, "Discord", 0, 0, 0, 0),
+            _item(4, "ClipIt Sync", 0, 0, W, H),
+        ], filters=[source_record("ClipIt → guests", path="guests", track=4, bitrate=500, resolution="640x360",
+                                  divisor=6, audio_kbps=128, preset="p1", low_latency=True, **rec)]),
     ]
-    order = [s["name"] for s in scenes]
+    for e in extra:
+        if e["audio_only"]:
+            items = [_item(1, "Hintergrund", 0, 0, W, H), _item(2, e["obs_source"], 0, 0, 0, 0),
+                     _item(3, "ClipIt Sync", 0, 0, W, H)]
+            f = source_record(f"ClipIt → {e['id']}", path=e["id"], track=e["audio_track"], bitrate=150,
+                              resolution="320x180", divisor=30, audio_kbps=160, preset="p1", low_latency=True, **rec)
+        else:
+            items = [_item(1, e["obs_source"], 0, 0, W, H), _item(2, "ClipIt Sync", 0, 0, W, H)]
+            f = source_record(f"ClipIt → {e['id']}", path=e["id"], track=e["audio_track"], bitrate=12000,
+                              resolution="1920x1080", **rec)
+        iso.append(_scene(f"ISO {e['name']}", items, filters=[f]))
+
+    if iso_only:
+        used = {it["name"] for sc in iso for it in sc["settings"]["items"]}
+        sources = [x for x in sources if x["name"] in used]
+        scenes = iso
+    else:
+        scenes = live + iso
+    order = [x["name"] for x in scenes]
+    current = order[0]
     return {
         "name": name,
-        "current_scene": "Live – Gameplay", "current_program_scene": "Live – Gameplay",
+        "current_scene": current, "current_program_scene": current,
         "scene_order": [{"name": n} for n in order],
         "sources": sources + scenes,
         "groups": [], "quick_transitions": [], "transitions": [], "saved_projectors": [],
@@ -250,14 +340,20 @@ Track4Name=Discord
     }
 
 
-def write(out: Path, mac: str, password: str, canvas: tuple[int, int], sync_file: str) -> list[Path]:
+def write(out: Path, mac: str, password: str, canvas: tuple[int, int], sync_file: str, platform: str = "windows",
+          extra: list | None = None, iso_only: bool = False, codec: str = "h264") -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     tag = f"{canvas[1]}p"
     written = []
-    coll = out / f"ClipIt-Szenen-{tag}.json"
-    coll.write_text(json.dumps(scene_collection(mac, password, canvas, sync_file, f"ClipIt {tag}"),
+    kind = "ISO-Szenen" if iso_only else "Szenen"
+    coll = out / f"ClipIt-{kind}-{tag}.json"
+    coll.write_text(json.dumps(scene_collection(mac, password, canvas, sync_file,
+                                                f"ClipIt {'ISO ' if iso_only else ''}{tag}", platform, extra,
+                                                iso_only, codec),
                                indent=4, ensure_ascii=False), encoding="utf-8")
     written.append(coll)
+    if iso_only:
+        return written   # nur die Szenensammlung, Profil bleibt
     prof = out / f"ClipIt-Profil-{tag}"
     prof.mkdir(exist_ok=True)
     for fname, content in profile(canvas, name=f"ClipIt {tag}").items():

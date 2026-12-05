@@ -69,8 +69,9 @@ class Levels:
 class Preview:
     """Ein FFmpeg-Prozess pro Spur: Keyframe-JPEG in eine Datei, Audio als PCM auf stdout."""
 
-    def __init__(self, role: str, path: str, url: str, jpg: Path):
+    def __init__(self, role: str, path: str, url: str, jpg: Path, audio_only: bool = False):
         self.role, self.path, self.url, self.jpg = role, path, url, jpg
+        self.audio_only = audio_only   # Audio-ISO: nur Pegel, kein Vorschaubild (OBS schickt nur ein Mini-Bild)
         self.levels = Levels()
         self.proc: asyncio.subprocess.Process | None = None
         self.task: asyncio.Task | None = None
@@ -103,10 +104,11 @@ class Preview:
         # Alle Frames dekodieren (nicht nur Keyframes), sonst ruckelt die Vorschau mit 1 Bild/s.
         # VideoToolbox hält das bei drei 1440p-Spuren bei rund 10 % CPU je Spur.
         hw = ["-hwaccel", "videotoolbox"] if sys.platform == "darwin" else []
+        video = [] if self.audio_only else [
+            "-map", "0:v:0?", "-vf", f"fps={PREVIEW_FPS},scale=640:-2:out_range=full", "-q:v", "6",
+            "-f", "image2", "-update", "1", "-atomic_writing", "1", str(self.jpg)]
         return [media.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-fflags", "nobuffer",
-                *rtmp, *hw, "-i", self.url,
-                "-map", "0:v:0?", "-vf", f"fps={PREVIEW_FPS},scale=640:-2:out_range=full", "-q:v", "6",
-                "-f", "image2", "-update", "1", "-atomic_writing", "1", str(self.jpg),
+                *rtmp, *([] if self.audio_only else hw), "-i", self.url, *video,
                 "-map", "0:a:0?", "-ac", "2", "-ar", str(RATE), "-f", "s16le", "pipe:1"]
 
     async def _drain(self, proc: asyncio.subprocess.Process) -> None:
@@ -177,8 +179,10 @@ class InputMonitor:
         prev_dir = cfg.paths.path("work") / "preview"
         host = "127.0.0.1"
         port = cfg.mediamtx.rtmp_port
+        self.info = {t["role"]: t for t in cfg.tracks.info()}
         for role, path in self.paths.items():
-            self.previews[role] = Preview(role, path, f"rtmp://{host}:{port}/{path}", prev_dir / f"{role}.jpg")
+            self.previews[role] = Preview(role, path, f"rtmp://{host}:{port}/{path}", prev_dir / f"{role}.jpg",
+                                          audio_only=cfg.tracks.audio_only(role))
 
     # ------------------------------------------------------------------ Zuschauer
     def watch(self, seconds: float = 25.0) -> None:
@@ -350,5 +354,10 @@ class InputMonitor:
         return kicked
 
     def snapshot(self) -> list[dict]:
-        return [self.state.get(role) or {"role": role, "path": path, "ready": False}
-                for role, path in self.paths.items()]
+        out = []
+        for role, path in self.paths.items():
+            meta = self.info.get(role, {})
+            out.append({**(self.state.get(role) or {"role": role, "path": path, "ready": False}),
+                        "name": meta.get("name", role), "audio_only": bool(meta.get("audio_only")),
+                        "core": bool(meta.get("core", True))})
+        return out

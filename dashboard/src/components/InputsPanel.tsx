@@ -76,13 +76,14 @@ function fmtSince(iso?: string | null) {
 const audioName = (c?: string) => (c === 'MPEG-4 Audio' ? 'AAC' : c ?? '');
 
 function InputCard({ inp, lv }: { inp: InputState; lv?: LevelState }) {
-  const meta = ROLE[inp.role] ?? { label: inp.role, icon: 'input' };
+  const meta = ROLE[inp.role] ?? { label: inp.name ?? inp.role, icon: inp.audio_only ? 'mic' : 'videocam' };
+  const audioOnly = !!inp.audio_only;
   // Flüssige Vorschau: MJPEG-Strom (~10 Bilder/s), den das <img> selbst abspielt. Erst einblenden, wenn das
   // erste Bild da ist; bei Abbruch (Neustart, Netz) nach kurzer Pause neu verbinden.
   const [shown, setShown] = useState(false);
   const [conn, setConn] = useState(0);
   const hasFrame = (lv?.frame ?? 0) > 0;
-  const src = inp.ready && hasFrame ? `/api/inputs/${inp.role}/live.mjpg?c=${conn}&s=${encodeURIComponent(inp.since ?? '')}` : null;
+  const src = inp.ready && hasFrame && !audioOnly ? `/api/inputs/${inp.role}/live.mjpg?c=${conn}&s=${encodeURIComponent(inp.since ?? '')}` : null;
   useEffect(() => { if (!src) setShown(false); }, [src]);
   const retry = () => { setShown(false); setTimeout(() => setConn((c) => c + 1), 2000); };
 
@@ -105,7 +106,13 @@ function InputCard({ inp, lv }: { inp: InputState; lv?: LevelState }) {
       <div className="input-preview">
         {src && <img src={src} alt={`Live-Bild ${meta.label}`} onLoad={() => setShown(true)} onError={retry}
           style={shown ? undefined : { visibility: 'hidden' }} decoding="async" />}
-        {src && shown ? null : (
+        {audioOnly && inp.ready ? (
+          <div className="input-nosignal input-audio">
+            <span className="ms" aria-hidden>graphic_eq</span>
+            <span>Audio-ISO – nur Ton</span>
+            <span className="small muted">Pegel unten</span>
+          </div>
+        ) : src && shown ? null : (
           <div className="input-nosignal">
             <span className="ms" aria-hidden>{inp.ready ? 'hourglass_top' : 'videocam_off'}</span>
             <span>{inp.ready ? (inp.preview ? 'Bild kommt …' : 'Vorschau startet …') : 'Kein Signal – wartet auf OBS'}</span>
@@ -114,7 +121,7 @@ function InputCard({ inp, lv }: { inp: InputState; lv?: LevelState }) {
         )}
         <span className={`tag pos-tl ${inp.ready ? 'live-tag' : ''}`}><span className="ms" style={{ fontSize: 14 }}>{meta.icon}</span>{meta.label}</span>
         <span className="tag pos-tr">{inp.ready ? (inp.recording ? <><span className="rec-dot" />REC</> : 'LIVE') : 'OFFLINE'}</span>
-        {inp.ready && v.width && <span className="tag pos-bl mono">{v.width}×{v.height}{v.fps ? ` · ${Math.round(v.fps)}` : ''}</span>}
+        {inp.ready && v.width && !audioOnly && <span className="tag pos-bl mono">{v.width}×{v.height}{v.fps ? ` · ${Math.round(v.fps)}` : ''}</span>}
         {inp.ready && inp.kbps != null && <span className="tag pos-br mono">{(inp.kbps / 1000).toFixed(1)} Mbit/s</span>}
       </div>
       <LevelMeter lv={lv} live={inp.ready && !!lv} />

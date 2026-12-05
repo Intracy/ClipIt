@@ -342,6 +342,9 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
                 if store.sync_mediamtx_sender(new_cfg.obs):
                     notes.append("Erlaubte Absender in mediamtx.yml angepasst")
                     restart_mtx = True
+                if store.sync_mediamtx_paths(new_cfg.tracks):
+                    notes.append(f"ISO-Spuren in mediamtx.yml: {', '.join(new_cfg.tracks.all().values())}")
+                    restart_mtx = True
             changed: dict[str, str | None] = {k: v.strip() for k, v in (body.secrets or {}).items()
                                               if k in store.SECRETS and v and v.strip()}
             for k in body.clear or []:
@@ -434,21 +437,29 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         return await d.monitor.refresh([key] if key else None)
 
     @app.get("/api/obs/export")
-    async def obs_export(canvas: str = "1440", sync_file: str = "C:/ClipIt/clipit-sync.mp4"):
-        """Szenensammlung, Profil und Sync-Clip als ZIP – mit IP und Empfangs-Passwort dieses Mac Mini."""
+    async def obs_export(canvas: str = "1440", sync_file: str = "", platform: str = "windows", iso: bool = False,
+                         codec: str = "h264"):
+        """Szenensammlung (alle ISO-Spuren aus dem Setup), Profil und Sync-Clip als ZIP – mit IP und
+        Empfangs-Passwort dieses Mac Mini. iso=1: nur die ISO-Szenen mit ihren Quellen, ohne Profil."""
         import io
         import tempfile
         import zipfile
 
-        from ..obs_export import write
+        from ..obs_export import ENCODERS, KINDS, write
 
+        if platform not in KINDS or (platform, codec) not in ENCODERS:
+            raise HTTPException(400, "Plattform/Codec: windows+h264, mac+h264 oder mac+hevc")
         pw = store.mediamtx_password()
         if not pw:
             raise HTTPException(400, "Kein Empfangs-Passwort in mediamtx.yml – erst unter Setup → Empfang setzen")
         size = (2560, 1440) if canvas == "1440" else (1920, 1080)
+        host = cfg.server.public_host
+        if not host or host.endswith(".local"):
+            host = store.local_ip()      # OBS braucht eine IP, die es sicher erreicht
+        sync = sync_file or ("~/ClipIt/clipit-sync.mp4" if platform == "mac" else "C:/ClipIt/clipit-sync.mp4")
         buf = io.BytesIO()
         with tempfile.TemporaryDirectory() as tmp:
-            files = write(Path(tmp), cfg.server.public_host, pw, size, sync_file)
+            files = write(Path(tmp), host, pw, size, sync, platform, cfg.tracks.extra, iso, codec)
             with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
                 for f in files:
                     z.write(f, f.relative_to(tmp))
@@ -457,8 +468,9 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
                     if cand.exists():
                         z.write(cand, "clipit-sync.mp4")
                         break
+        tag = f"{'ISO-' if iso else ''}{platform}-{canvas}p"
         return Response(buf.getvalue(), media_type="application/zip",
-                        headers={"Content-Disposition": f'attachment; filename="ClipIt-OBS-{canvas}p.zip"'})
+                        headers={"Content-Disposition": f'attachment; filename="ClipIt-OBS-{tag}.zip"'})
 
     if DASHBOARD.exists():
         app.mount("/", StaticFiles(directory=DASHBOARD, html=True), name="dashboard")

@@ -152,6 +152,25 @@ def sync_mediamtx_sender(obs) -> bool:
     return True
 
 
+MTX_PATHS_RE = re.compile(r"(?ms)^paths:[^\n]*\n(?:(?:[ \t]+[^\n]*|[ \t]*)\n?)*")
+
+
+def sync_mediamtx_paths(tracks) -> bool:
+    """Schreibt alle ISO-Spuren (feste und zusätzliche) als Pfade in mediamtx.yml. True bei Änderung."""
+    p = mediamtx_path()
+    if not p.exists():
+        return False
+    text = p.read_text(encoding="utf-8")
+    block = "paths:\n" + "".join(f"  {path}:\n" for path in tracks.all().values())
+    m = MTX_PATHS_RE.search(text)
+    new = (text[:m.start()] + block + text[m.end():]) if m else text.rstrip("\n") + "\n\n" + block
+    if new == text:
+        return False
+    shutil.copy2(p, p.with_name("mediamtx.yml.bak"))
+    p.write_text(new, encoding="utf-8")
+    return True
+
+
 def local_ip() -> str:
     """IP des Mac Mini im LAN (ohne Datenverkehr ermittelt)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

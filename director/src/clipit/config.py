@@ -28,13 +28,88 @@ class Paths(BaseModel):
         return _expand(getattr(self, name))
 
 
+CORE_TRACKS = {"facecam": "Facecam", "game": "Game", "guests": "Gäste (Discord)"}
+CORE_AUDIO_TRACK = {"facecam": 2, "game": 3, "guests": 4}
+ISO_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,31}$")
+
+
+class ExtraIso(BaseModel):
+    """Zusätzliche ISO-Spur: OBS schickt sie per Source Record an MediaMTX, ClipIt nimmt sie auf.
+
+    id ist zugleich der MediaMTX-Pfad und der Ordnername unter recordings/.
+    """
+    id: str
+    name: str = ""
+    audio_only: bool = False      # nur Ton (z. B. zweites Mikrofon); OBS schickt ein Mini-Bild mit
+    obs_source: str = ""          # Quelle in OBS, die in die ISO-Szene kommt (leer = Name)
+    audio_track: int = Field(0, ge=0, le=6)  # OBS-Audiospur für Source Record (0 = automatisch 5/6)
+    transcribe: bool = False      # ins Live-Transkript (Sprecher = speaker)
+    speaker: str = ""
+    mix: bool = True              # Ton in die Clips mischen
+    volume: float = Field(1.0, ge=0, le=2)
+
+    @model_validator(mode="after")
+    def _check(self) -> "ExtraIso":
+        self.id = self.id.strip().lower()
+        if not ISO_ID_RE.match(self.id):
+            raise ValueError(f"ISO-Kennung „{self.id}“: 2–32 Zeichen, nur a–z, 0–9, _ und -, Anfang Buchstabe/Ziffer")
+        if self.id in CORE_TRACKS or self.id in ("all", "all_others"):
+            raise ValueError(f"ISO-Kennung „{self.id}“ ist reserviert")
+        self.name = self.name.strip() or self.id
+        self.obs_source = self.obs_source.strip() or self.name
+        self.speaker = self.speaker.strip() or self.name
+        return self
+
+
 class Tracks(BaseModel):
     facecam: str = "facecam"
     game: str = "game"
     guests: str = "guests"
+    extra: list[ExtraIso] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique(self) -> "Tracks":
+        seen = set(self.all_core().values())
+        used = set(CORE_AUDIO_TRACK.values())
+        free = [5, 6]
+        for e in self.extra:
+            if e.id in seen:
+                raise ValueError(f"ISO-Kennung „{e.id}“ doppelt")
+            seen.add(e.id)
+        for e in self.extra:          # feste Spuren zuerst belegen, dann „automatisch“ verteilen
+            if e.audio_track:
+                if e.audio_track in used and e.audio_track != 1:
+                    raise ValueError(f"OBS-Audiospur {e.audio_track} ist schon vergeben ({e.name})")
+                used.add(e.audio_track)
+        for e in self.extra:
+            if not e.audio_track:
+                nxt = next((t for t in free if t not in used), None)
+                if nxt is None:
+                    raise ValueError("OBS hat nur 6 Audiospuren (2–4 belegt ClipIt) – für mehr ISOs Spur 1 "
+                                     "(Stream-Mix) oder eine vorhandene Spur fest zuweisen")
+                e.audio_track = nxt
+                used.add(nxt)
+        return self
+
+    def all_core(self) -> dict[str, str]:
+        return {"facecam": self.facecam, "game": self.game, "guests": self.guests}
 
     def all(self) -> dict[str, str]:
-        return {"facecam": self.facecam, "game": self.game, "guests": self.guests}
+        """Rolle → MediaMTX-Pfad, für alle Spuren (feste und zusätzliche)."""
+        return {**self.all_core(), **{e.id: e.id for e in self.extra}}
+
+    def extra_by_id(self, role: str) -> ExtraIso | None:
+        return next((e for e in self.extra if e.id == role), None)
+
+    def info(self) -> list[dict]:
+        """Alle Spuren mit Anzeigename und Eigenschaften (für Dashboard und OBS-Export)."""
+        core = [{"role": r, "path": p, "name": CORE_TRACKS[r], "audio_only": False, "core": True,
+                 "audio_track": CORE_AUDIO_TRACK[r]} for r, p in self.all_core().items()]
+        return core + [{"role": e.id, "path": e.id, "core": False, **e.model_dump()} for e in self.extra]
+
+    def audio_only(self, role: str) -> bool:
+        e = self.extra_by_id(role)
+        return bool(e and e.audio_only)
 
 
 class ArchiveCfg(BaseModel):

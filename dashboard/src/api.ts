@@ -43,6 +43,7 @@ export interface InputState {
   audio?: { codec?: string; sample_rate?: number; channels?: number };
   sender?: string | null; protocol?: string | null; recording?: boolean; segment_age?: number | null;
   frames_error?: number; readers?: number; offset_ms?: number | null; preview?: boolean; preview_error?: string;
+  name?: string; audio_only?: boolean; core?: boolean;
 }
 
 export interface LevelState { rms: number[]; peak: number[]; hold: number[]; clip: boolean; age: number | null; frame: number }

@@ -43,7 +43,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'obs', title: 'Streaming-PC', icon: 'desktop_windows', test: 'obs', extra: 'discover',
-    intro: 'Der Windows-PC mit OBS. Über diese Adresse steuert ClipIt OBS (Sync-Blitz, Szenen) und prüft die Verbindung.',
+    intro: 'Der Rechner mit OBS (Windows oder Mac). Über diese Adresse steuert ClipIt OBS (Sync-Blitz, Szenen) und prüft die Verbindung.',
     fields: [
       { k: 'obs.host', label: 'IP des Streaming-PC', type: 'text', help: 'z. B. 192.168.1.20 – am besten im Router fest vergeben. Unter Windows: ipconfig → IPv4-Adresse.' },
       { k: 'obs.port', label: 'obs-websocket-Port', type: 'number', min: 1, max: 65535, help: 'OBS → Werkzeuge → WebSocket-Server-Einstellungen (Standard 4455).' },
@@ -275,12 +275,7 @@ export function SettingsPage() {
           <span className="hint">6–64 Zeichen, nur Buchstaben, Ziffern und . _ ~ - · gespeichert in {data.mediamtx.path}</span>
         </label>
         <button className="btn text" style={{ alignSelf: 'flex-start' }} onClick={() => setMtxPw(randomKey())}><span className="ms">casino</span>Zufälliges Passwort</button>
-        <span className="label" style={{ marginTop: 8 }}>OBS-Szenensammlung & Profil herunterladen</span>
-        <div className="row">
-          <a className={`btn tonal${data.mediamtx.password_set ? '' : ' disabled'}`} href="/api/obs/export?canvas=1440"><span className="ms">download</span>1440p</a>
-          <a className={`btn tonal${data.mediamtx.password_set ? '' : ' disabled'}`} href="/api/obs/export?canvas=1080"><span className="ms">download</span>1080p</a>
-        </div>
-        <span className="hint">Mit IP {draft.server.public_host} und dem gespeicherten Passwort. Import: OBS → Profil/Szenensammlung → Importieren.</span>
+        <ObsExport ready={data.mediamtx.password_set} extras={(data.config.tracks?.extra ?? []).length} unsaved={JSON.stringify(data.config.tracks) !== JSON.stringify(draft.tracks)} />
       </div>
     );
     if (s.extra === 'prices') {
@@ -323,6 +318,7 @@ export function SettingsPage() {
   return (
     <>
       <TopBar title="Setup">
+        <a className="btn text hide-compact" href="#settings-iso"><span className="ms">video_camera_back</span>ISO-Spuren</a>
         <a className="btn text hide-compact" href="#settings-layouts"><span className="ms">crop</span>Layouts</a>
       </TopBar>
       <div className="page" style={{ paddingBottom: dirty ? 120 : undefined }}>
@@ -346,6 +342,7 @@ export function SettingsPage() {
               </section>
             );
           })}
+          <IsoCard draft={draft} set={set} />
           <LayoutsCard draft={draft} set={set} />
         </div>
       </div>
@@ -404,5 +401,117 @@ function LayoutsCard({ draft, set }: { draft: Cfg; set: (k: string, v: unknown) 
         </button>
       </div>
     </section>
+  );
+}
+
+// ---------------------------------------------------------------- ISO-Spuren
+interface ExtraIso {
+  id: string; name: string; audio_only: boolean; obs_source: string; audio_track: number;
+  transcribe: boolean; speaker: string; mix: boolean; volume: number;
+}
+const CORE_ISOS: [string, string, string, number][] = [
+  ['facecam', 'Facecam', 'Kamera + Mikrofon', 2], ['game', 'Game', 'Spiel mit Spielton', 3], ['guests', 'Gäste (Discord)', 'Discord-Ton', 4],
+];
+const slug = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss')
+  .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+
+function IsoCard({ draft, set }: { draft: Cfg; set: (k: string, v: unknown) => void }) {
+  const extras: ExtraIso[] = draft.tracks?.extra ?? [];
+  const [name, setName] = useState('');
+  const [audioOnly, setAudioOnly] = useState(false);
+  const id = slug(name);
+  const taken = new Set([...CORE_ISOS.map((c) => c[0]), ...extras.map((e) => e.id)]);
+  const used = new Set([2, 3, 4, ...extras.map((e) => e.audio_track).filter((t) => t > 1)]);
+  const freeTrack = [5, 6].find((t) => !used.has(t));
+  const upd = (i: number, patch: Partial<ExtraIso>) => set('tracks.extra', extras.map((e, j) => (j === i ? { ...e, ...patch } : e)));
+  const add = () => {
+    set('tracks.extra', [...extras, { id, name: name.trim(), audio_only: audioOnly, obs_source: name.trim(), audio_track: 0,
+      transcribe: audioOnly, speaker: name.trim(), mix: true, volume: 1 }]);
+    setName(''); setAudioOnly(false);
+  };
+  return (
+    <section className="card settings-card" id="settings-iso" style={{ gridColumn: '1 / -1' }}>
+      <div className="row"><span className="ms" style={{ color: 'var(--primary)' }}>video_camera_back</span><h2 className="grow" style={{ fontSize: 18 }}>ISO-Spuren</h2></div>
+      <p className="small muted" style={{ margin: 0 }}>Jede ISO-Spur kommt per Source Record aus OBS, wird als eigene Aufnahme gespeichert, im Live-Reiter angezeigt und archiviert.
+        Neue Spuren: anlegen, speichern (richtet den Empfang ein), dann unter „Empfang aus OBS“ die Szenensammlung neu erzeugen und in OBS importieren.</p>
+      <div className="iso-list">
+        {CORE_ISOS.map(([cid, label, what, tr]) => (
+          <div key={cid} className="iso-row core">
+            <span className="ms" aria-hidden>{cid === 'game' ? 'stadia_controller' : cid === 'guests' ? 'groups' : 'video_camera_front'}</span>
+            <span className="grow"><b>{label}</b> <span className="muted small">· {what}</span></span>
+            <span className="chip" style={{ height: 24 }}>Spur {tr}</span>
+            <span className="mono small muted">/{cid}</span>
+          </div>
+        ))}
+        {extras.map((e, i) => (
+          <div key={e.id} className="iso-row card" style={{ background: 'var(--surface-low)' }}>
+            <div className="row">
+              <span className="ms" aria-hidden>{e.audio_only ? 'mic' : 'videocam'}</span>
+              <span className="grow"><b>{e.name}</b> <span className="mono small muted">/{e.id}</span></span>
+              <span className={`chip${e.audio_only ? ' selected' : ''}`} style={{ height: 24 }}>{e.audio_only ? 'nur Ton' : 'Bild + Ton'}</span>
+              <button className="icon-btn" aria-label={`${e.name} entfernen`} onClick={() => set('tracks.extra', extras.filter((_, j) => j !== i))}><span className="ms">delete</span></button>
+            </div>
+            <div className="iso-grid">
+              <label className="field"><span>Anzeigename</span><input value={e.name} onChange={(ev) => upd(i, { name: ev.target.value })} /></label>
+              <label className="field"><span>Quelle in OBS</span><input value={e.obs_source} onChange={(ev) => upd(i, { obs_source: ev.target.value })} />
+                <span className="hint">Name der OBS-Quelle; fehlt sie, legt die Szenensammlung einen Platzhalter an.</span></label>
+              <label className="field"><span>OBS-Audiospur</span>
+                <select value={e.audio_track} onChange={(ev) => upd(i, { audio_track: Number(ev.target.value) })}>
+                  {e.audio_track === 0 && <option value={0}>automatisch (nächste freie: {freeTrack ? `Spur ${freeTrack}` : 'keine'})</option>}
+                  {[1, 5, 6, 2, 3, 4].map((t) => <option key={t} value={t} disabled={t !== e.audio_track && t > 1 && used.has(t)}>
+                    {t === 1 ? 'Spur 1 (Stream-Mix)' : `Spur ${t}${t !== e.audio_track && used.has(t) ? ' – belegt' : ''}`}</option>)}
+                </select></label>
+              <label className="field"><span>Lautstärke im Clip ({Math.round(e.volume * 100)} %)</span>
+                <input type="range" min={0} max={2} step={0.05} value={e.volume} onChange={(ev) => upd(i, { volume: Number(ev.target.value) })} /></label>
+              <label className="switch"><input type="checkbox" checked={e.audio_only} onChange={(ev) => upd(i, { audio_only: ev.target.checked })} />Nur Ton (Audio-ISO)</label>
+              <label className="switch"><input type="checkbox" checked={e.mix} onChange={(ev) => upd(i, { mix: ev.target.checked })} />Ton in Clips mischen</label>
+              <label className="switch"><input type="checkbox" checked={e.transcribe} onChange={(ev) => upd(i, { transcribe: ev.target.checked })} />Live transkribieren</label>
+              {e.transcribe && <label className="field"><span>Sprechername im Transkript</span><input value={e.speaker} onChange={(ev) => upd(i, { speaker: ev.target.value })} /></label>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="row" style={{ alignItems: 'flex-end' }}>
+        <label className="field" style={{ maxWidth: 280 }}><span>Neue ISO-Spur</span>
+          <input placeholder="z. B. Kamera 2 oder Mikro Gast" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="switch" style={{ marginBottom: 10 }}><input type="checkbox" checked={audioOnly} onChange={(e) => setAudioOnly(e.target.checked)} />Nur Ton</label>
+        <button className="btn tonal" style={{ marginBottom: 4 }} disabled={id.length < 2 || taken.has(id) || !freeTrack} onClick={add}><span className="ms">add</span>ISO anlegen</button>
+      </div>
+      <span className="hint">
+        {id && taken.has(id) ? `„${id}“ gibt es schon.` : id ? `Empfangspfad: /${id}` : ''}
+        {!freeTrack && ' OBS hat nur 6 Audiospuren – für weitere ISOs bei einer vorhandenen ISO Spur 1 wählen.'}
+      </span>
+    </section>
+  );
+}
+
+function ObsExport({ ready, extras, unsaved }: { ready: boolean; extras: number; unsaved: boolean }) {
+  const [platform, setPlatform] = useState('mac');
+  const [codec, setCodec] = useState('hevc');
+  const [canvas, setCanvas] = useState('1080');
+  const c = platform === 'windows' ? 'h264' : codec;
+  const url = (iso: boolean) => `/api/obs/export?canvas=${canvas}&platform=${platform}&codec=${c}${iso ? '&iso=1' : ''}`;
+  const off = !ready || unsaved;
+  return (
+    <div className="list">
+      <span className="label" style={{ marginTop: 8 }}>OBS-Szenensammlung erzeugen</span>
+      <div className="iso-grid">
+        <label className="field"><span>Streaming-PC</span>
+          <select value={platform} onChange={(e) => setPlatform(e.target.value)}><option value="mac">Mac (VideoToolbox)</option><option value="windows">Windows (NVENC)</option></select></label>
+        <label className="field"><span>ISO-Codec</span>
+          <select value={c} disabled={platform === 'windows'} onChange={(e) => setCodec(e.target.value)}><option value="hevc">H.265 / HEVC</option><option value="h264">H.264</option></select></label>
+        <label className="field"><span>Canvas</span>
+          <select value={canvas} onChange={(e) => setCanvas(e.target.value)}><option value="1080">1080p</option><option value="1440">1440p</option></select></label>
+      </div>
+      <div className="row">
+        <a className={`btn${off ? ' disabled' : ''}`} href={url(true)}><span className="ms">download</span>Nur ISO-Szenen ({3 + extras})</a>
+        <a className={`btn tonal${off ? ' disabled' : ''}`} href={url(false)}><span className="ms">download</span>Komplett mit Live-Szenen & Profil</a>
+      </div>
+      <span className="hint">
+        {unsaved ? 'Erst speichern – die Sammlung enthält die gespeicherten ISO-Spuren. ' : ''}
+        Mit der IP dieses Mac Mini und dem Empfangs-Passwort. Import: OBS → Szenensammlung → Importieren.
+        OBS zeigt immer nur eine Szenensammlung: „Nur ISO-Szenen“ eignet sich als Vorlage oder für ein zweites OBS – für den Alltag die komplette Sammlung nehmen.
+      </span>
+    </div>
   );
 }

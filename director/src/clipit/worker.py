@@ -75,6 +75,11 @@ class Director:
     def tracks(self) -> dict[str, str]:
         return self.cfg.tracks.all()
 
+    def tx_roles(self) -> list[tuple[str, str]]:
+        """Spuren fürs Transkript mit Sprechername: Facecam, Gäste und zusätzliche ISOs mit „transkribieren“."""
+        return [("facecam", "Tobias"), ("guests", GUEST_SPEAKER)] + \
+            [(e.id, e.speaker) for e in self.cfg.tracks.extra if e.transcribe]
+
     def sid(self) -> str | None:
         row = self.db.current_stream()
         return row["id"] if row else None
@@ -97,7 +102,8 @@ class Director:
         for role, path in self.tracks.items():
             segs = [dict(s) for s in self.db.segments(path, span.start - 15, span.end + 15)]
             if segs:
-                out[role] = TrackSource(segs, offsets.get(role, 0.0), video=role != "guests")
+                video = role != "guests" and not self.cfg.tracks.audio_only(role)
+                out[role] = TrackSource(segs, offsets.get(role, 0.0), video=video)
         return out
 
     # ------------------------------------------------------------------ Aufnahme-Index
@@ -208,7 +214,7 @@ class Director:
     async def transcribe_loop(self) -> None:
         while not self.stop.is_set():
             did = False
-            for role, speaker in (("facecam", "Tobias"), ("guests", GUEST_SPEAKER)):
+            for role, speaker in self.tx_roles():
                 path = self.tracks[role]
                 for seg in self.db.untranscribed(path)[:6]:
                     sid = seg["stream_id"]
@@ -537,7 +543,7 @@ class Director:
                     break
                 await asyncio.sleep(5)
             srcs = self.sources(r.stream_id, r.span())
-            await asyncio.to_thread(render, r, srcs, self.cfg.render, work, out)
+            await asyncio.to_thread(render, r, srcs, self.cfg.render, work, out, self.cfg.tracks.extra)
             result = await asyncio.to_thread(qa.check, out, r.output_duration(), self.cfg.render.max_seconds,
                                              self.cfg.render.width, self.cfg.render.height)
             if self.cfg.claude.vision_qa and result["ok"]:
@@ -628,7 +634,7 @@ class Director:
             if self.cfg.transcribe.final_model and self.cfg.transcribe.final_model != self.cfg.transcribe.live_model:
                 self.db.delete_words(sid, "final")
                 offsets = self.db.offsets(sid)
-                for role, speaker in (("facecam", "Tobias"), ("guests", GUEST_SPEAKER)):
+                for role, speaker in self.tx_roles():
                     path = self.tracks[role]
                     a, b = self.db.stream_bounds(sid, path)
                     if a is None:
@@ -738,7 +744,7 @@ class Director:
         entstehen keine Wörter, das Transkript ist trotzdem aktuell). Untergrenze ist die Segmentlänge
         (MediaMTX schreibt 10-s-Stücke) plus Rechenzeit."""
         now = time.time()
-        roles = {self.tracks[r]: r for r in ("facecam", "guests") if r in self.tracks}
+        roles = {self.tracks[r]: r for r, _ in self.tx_roles() if r in self.tracks}
         prog = self.db.transcript_progress(sid, list(roles))
         tracks = {}
         for path, p in prog.items():
