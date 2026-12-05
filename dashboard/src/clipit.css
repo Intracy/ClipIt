@@ -254,3 +254,7 @@ a.btn { text-decoration: none; }
 .lp-panel video { position: absolute; max-width: none; }
 .lp-label { position: absolute; left: 6px; top: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px;
   background: rgba(0, 0, 0, .55); color: #fff; }
+
+/* Gefährliche Aktion (z. B. Aufnahmen löschen) */
+.btn.danger { background: var(--error); color: var(--on-error, #fff); }
+.btn.danger:disabled { opacity: .4; }

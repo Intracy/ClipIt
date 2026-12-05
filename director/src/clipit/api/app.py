@@ -322,6 +322,27 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         except Exception as e:  # noqa: BLE001
             raise HTTPException(400, str(e))
 
+    @app.get("/api/streams/{sid}/recordings")
+    async def recordings_info(sid: str):
+        """Größe des Rohmaterials (für die Rückfrage vor dem Löschen)."""
+        from ..archive import ArchiveError, recordings
+        try:
+            r = await asyncio.to_thread(recordings, d.db, d.cfg, sid)
+        except ArchiveError as e:
+            raise HTTPException(404, str(e))
+        return {**{k: v for k, v in r.items() if k not in ("local", "nas")},
+                "local_files": len(r["local"]), "nas_files": len(r["nas"])}
+
+    @app.delete("/api/streams/{sid}/recordings")
+    async def recordings_delete(sid: str):
+        from ..archive import ArchiveError, delete_recordings
+        try:
+            r = await asyncio.to_thread(delete_recordings, d.db, d.cfg, sid)
+        except ArchiveError as e:
+            raise HTTPException(400, str(e))
+        await d.log(f"Aufnahmen von {sid} gelöscht ({r['bytes'] / 1e9:.1f} GB)")
+        return r
+
     @app.post("/api/streams/{sid}/final")
     async def final(sid: str):
         asyncio.create_task(d.final_pass(sid))

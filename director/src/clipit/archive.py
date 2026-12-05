@@ -217,3 +217,57 @@ def archive_stream(db: DB, cfg: Settings, sid: str, force: bool = False, progres
     what = (f"{len(combined)} Spur-Datei(en) aus {len(local)} Segmenten" if combined else f"{len(copies)} Dateien")
     db.event(f"Stream {sid} archiviert: {what}")
     return dest
+
+
+# ---------------------------------------------------------------- Aufnahmen löschen
+RAW_DIRS = ("spuren", "segments")    # Rohmaterial im Archivordner; clips/, stream.json usw. bleiben
+
+
+def _archive_dir(cfg: Settings, sid: str) -> Path:
+    return cfg.paths.path("archive") / sid[:4] / sid
+
+
+def recordings(db: DB, cfg: Settings, sid: str) -> dict:
+    """Was „Aufnahmen löschen“ entfernen würde: lokale Segmente und das Rohmaterial im NAS-Archiv."""
+    st = db.get_stream(sid)
+    if not st:
+        raise ArchiveError("Stream unbekannt")
+    rec_root = cfg.paths.path("recordings")
+    local = [p for p in (Path(s["path"]) for s in db.stream_segments(sid)) if p.exists() and p.is_relative_to(rec_root)]
+    root = cfg.paths.path("archive")
+    mounted = root.exists()
+    nas = []
+    if mounted:
+        for d in RAW_DIRS:
+            base = _archive_dir(cfg, sid) / d
+            if base.exists():
+                nas += [p for p in base.rglob("*") if p.is_file()]
+    size = lambda ps: sum(p.stat().st_size for p in ps)  # noqa: E731
+    return {"local": local, "nas": nas, "local_bytes": size(local), "nas_bytes": size(nas),
+            "nas_mounted": mounted, "archived": bool(st["archived"]), "live": st["ended"] is None}
+
+
+def delete_recordings(db: DB, cfg: Settings, sid: str) -> dict:
+    """Löscht das Rohmaterial (ISO-Aufnahmen) eines beendeten Streams – lokal und im NAS-Archiv.
+    Clips, Transkript, Rezepte und „Bereit zum Posten“ bleiben."""
+    info = recordings(db, cfg, sid)
+    if info["live"]:
+        raise ArchiveError("Stream läuft noch – Aufnahmen erst nach dem Ende löschen")
+    if info["archived"] and not info["nas_mounted"]:
+        raise ArchiveError(f"Archiv {cfg.paths.path('archive')} nicht eingehängt – Aufnahmen dort nicht erreichbar")
+    for p in info["local"]:
+        p.unlink(missing_ok=True)
+    dest = _archive_dir(cfg, sid)
+    for d in RAW_DIRS:
+        shutil.rmtree(dest / d, ignore_errors=True)
+    sums = dest / "SHA256SUMS"
+    if sums.exists():   # Prüfsummenliste ohne die gelöschten Dateien
+        keep = [ln for ln in sums.read_text(encoding="utf-8").splitlines()
+                if ln.strip() and ln.split("  ", 1)[-1].split("/", 1)[0] not in RAW_DIRS]
+        sums.write_text("\n".join(keep) + "\n", encoding="utf-8")
+    shutil.rmtree(cfg.paths.path("work") / sid, ignore_errors=True)   # Schnittdateien und Quellvorschauen
+    db.delete_segments(sid)
+    db.mark_recordings_deleted(sid)
+    freed = info["local_bytes"] + info["nas_bytes"]
+    log.info("Aufnahmen von %s gelöscht: %d Dateien, %.1f GB", sid, len(info["local"]) + len(info["nas"]), freed / 1e9)
+    return {"files": len(info["local"]) + len(info["nas"]), "bytes": freed}

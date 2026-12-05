@@ -93,8 +93,9 @@ export interface EventItem { id?: number; t: number; level: string; text: string
 
 export interface StreamRow {
   id: string; day: string; started: number; ended: number | null; game: string; preset: string; archived: number;
-  clips: number; approved: number; open: number;
+  clips: number; approved: number; open: number; recordings_deleted: number | null;
 }
+export interface RecordingsInfo { local_bytes: number; nas_bytes: number; local_files: number; nas_files: number; nas_mounted: boolean; archived: boolean; live: boolean }
 
 export class AuthError extends Error {}
 
@@ -140,6 +141,8 @@ export const api = {
   trigger: () => post<{ ok: boolean }>('/api/trigger/manual'),
   streams: () => req<StreamRow[]>('/api/streams'),
   archive: (id: string, force = false) => post<{ path: string }>(`/api/streams/${id}/archive?force=${force}`),
+  recordings: (id: string) => req<RecordingsInfo>(`/api/streams/${id}/recordings`),
+  deleteRecordings: (id: string) => req<{ files: number; bytes: number }>(`/api/streams/${id}/recordings`, { method: 'DELETE' }),
   finalPass: (id: string) => post<{ ok: boolean }>(`/api/streams/${id}/final`),
   endStream: (id: string) => post<{ ok: boolean }>(`/api/streams/${id}/end`),
   config: () => req<Record<string, unknown>>('/api/config'),

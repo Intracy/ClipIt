@@ -45,6 +45,9 @@ class DB:
         with self.conn() as c:
             c.executescript(SCHEMA)
             c.execute("PRAGMA journal_mode=WAL")
+            cols = {r["name"] for r in c.execute("PRAGMA table_info(streams)")}
+            if "recordings_deleted" not in cols:   # Zeitpunkt, an dem das Rohmaterial gelöscht wurde
+                c.execute("ALTER TABLE streams ADD COLUMN recordings_deleted REAL")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -162,6 +165,10 @@ class DB:
     def mark_archived(self, sid: str) -> None:
         with self.conn() as c:
             c.execute("UPDATE streams SET archived=1 WHERE id=?", (sid,))
+
+    def mark_recordings_deleted(self, sid: str) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE streams SET recordings_deleted=? WHERE id=?", (time.time(), sid))
 
     def delete_segments(self, sid: str) -> None:
         with self.conn() as c:
