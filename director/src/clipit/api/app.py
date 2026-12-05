@@ -394,9 +394,13 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
     @app.get("/api/inputs/{role}/preview.jpg")
     async def input_preview(role: str):
         pv = d.inputs.previews.get(role)
-        if not pv or not pv.jpg.exists():
+        try:  # ganz lesen: das Bild wird bis zu 10× pro Sekunde ersetzt, FileResponse käme mit der Länge durcheinander
+            data = pv.jpg.read_bytes() if pv else b""
+        except OSError:
+            data = b""
+        if not data:
             raise HTTPException(404, "Kein Vorschaubild")
-        return FileResponse(pv.jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/inputs/{role}/live.mjpg")
     async def input_live(role: str, request: Request):
