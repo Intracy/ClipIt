@@ -104,6 +104,9 @@ class Recipe(BaseModel):
     preset: str = "default"
     facecam_crop: list[float] | None = None
     game_crop: list[float] | None = None
+    # Welche Aufnahme in welchem Bildbereich: {"facecam": <Spur oben/Nur Facecam>, "game": <Spur unten/Nur Game>}.
+    # Leer = Facecam und Game. Erlaubt zusätzliche Video-ISOs (z. B. Kamera 2) statt der festen Spuren.
+    panel_tracks: dict[str, str] = Field(default_factory=dict)
     title: str = ""
     hook_text: str = ""
     score: int = 0

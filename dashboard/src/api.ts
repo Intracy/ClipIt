@@ -22,6 +22,7 @@ export interface Clip {
   preset: string;
   facecam_crop: number[] | null;
   game_crop: number[] | null;
+  panel_tracks: Record<string, string>;
   title: string;
   hook_text: string;
   score: number;
@@ -135,7 +136,7 @@ export const api = {
   reject: (id: string, reason = '') => post<Clip>(`/api/clips/${id}/reject`, { reason }),
   rerender: (id: string) => post<Clip>(`/api/clips/${id}/rerender`),
   resolve: (id: string, render = false) => post<{ timeline?: string }>(`/api/clips/${id}/resolve?render=${render}`),
-  context: (id: string) => req<{ t0: number; t1: number; words: Word[]; signals: Signal[] }>(`/api/clips/${id}/context`),
+  context: (id: string) => req<ClipContext>(`/api/clips/${id}/context`),
   trigger: () => post<{ ok: boolean }>('/api/trigger/manual'),
   streams: () => req<StreamRow[]>('/api/streams'),
   archive: (id: string, force = false) => post<{ path: string }>(`/api/streams/${id}/archive?force=${force}`),
@@ -146,7 +147,8 @@ export const api = {
 
 export const clipVideo = (c: Clip) => `/media/clip/${c.id}?v=${c.version}`;
 export const clipThumb = (c: Clip) => `/media/thumb/${c.id}?v=${c.version}`;
-export const sourceVideo = (c: Clip) => `/api/clips/${c.id}/source.mp4`;
+export const sourceVideo = (c: Clip, role = '') => `/api/clips/${c.id}/source.mp4${role ? `?role=${encodeURIComponent(role)}` : ''}`;
+export interface ClipContext { t0: number; t1: number; words: Word[]; signals: Signal[]; video_tracks?: { role: string; name: string }[] }
 
 export const dur = (c: Clip) =>
   (c.cold_open ? c.cold_open.end - c.cold_open.start : 0) + (c.main.end - c.main.start);

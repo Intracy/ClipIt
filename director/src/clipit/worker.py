@@ -75,6 +75,10 @@ class Director:
     def tracks(self) -> dict[str, str]:
         return self.cfg.tracks.all()
 
+    def video_roles(self) -> list[str]:
+        """Spuren mit Bild (für Layouts wählbar): Facecam, Game und zusätzliche Video-ISOs."""
+        return [r for r in self.tracks if r != "guests" and not self.cfg.tracks.audio_only(r)]
+
     def tx_roles(self) -> list[tuple[str, str]]:
         """Spuren fürs Transkript mit Sprechername: alle ISOs (fest und zusätzlich) mit „transkribieren“."""
         t = self.cfg.tracks
@@ -606,9 +610,17 @@ class Director:
             raise ValueError("Clip unbekannt")
         data = r.model_dump()
         allowed = {"main", "cold_open", "layout", "title", "hook_text", "captions", "captions_enabled",
-                   "speaker_colors", "facecam_crop", "game_crop"}
+                   "speaker_colors", "facecam_crop", "game_crop", "panel_tracks"}
         data.update({k: v for k, v in changes.items() if k in allowed})
         new = Recipe.model_validate(data)
+        if "panel_tracks" in changes:
+            video = set(self.video_roles())
+            for slot, role in new.panel_tracks.items():
+                if slot not in ("facecam", "game") or role not in video:
+                    raise ValueError(f"Spur „{role}“ hat kein Bild und kann nicht als {slot} gewählt werden")
+            if new.layout.value == "split" and new.panel_tracks.get("facecam", "facecam") == new.panel_tracks.get("game", "game"):
+                raise ValueError("Oben und unten dieselbe Spur – für ein Bild „Nur Facecam“ wählen")
+            new.panel_tracks = {k: v for k, v in new.panel_tracks.items() if v != k}
         if "captions" not in changes and ("main" in changes or "cold_open" in changes):
             new.captions = self.captions_for(new.stream_id, new.span())
         if new.output_duration() > self.cfg.render.max_seconds + 0.01:

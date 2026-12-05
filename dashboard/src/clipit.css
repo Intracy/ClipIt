@@ -245,3 +245,12 @@ a.btn { text-decoration: none; }
 .input-audio { background: radial-gradient(circle at 50% 45%, rgba(183, 148, 255, 0.14), #0b0912 70%); }
 .input-audio .ms { color: var(--primary); }
 .obs-steps { margin: 8px 0 16px; padding-left: 22px; max-height: 50vh; overflow: auto; font-size: 14px; line-height: 1.6; }
+
+/* Editor: Layout-Vorschau 9:16 */
+.lp { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.lp-frame { display: flex; flex-direction: column; background: #000; border-radius: 12px; overflow: hidden; flex: none;
+  box-shadow: 0 0 0 1px var(--outline-variant); }
+.lp-panel { position: relative; overflow: hidden; flex: none; }
+.lp-panel video { position: absolute; max-width: none; }
+.lp-label { position: absolute; left: 6px; top: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px;
+  background: rgba(0, 0, 0, .55); color: #fff; }

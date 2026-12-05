@@ -23,8 +23,8 @@ from .build_timeline import transform_for  # noqa: F401 – gemeinsame Rechnung,
 def export(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCfg, folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     W, H, fps = cfg.width, cfg.height, cfg.fps
-    sizes = {t: s.size() for t, s in sources.items() if t in ("facecam", "game") and s.size()}
-    panels = lay.plan(recipe.layout, W, H, sizes, recipe.facecam_crop, recipe.game_crop)
+    sizes = {t: s.size() for t, s in sources.items() if s.video and s.size()}
+    panels = lay.plan(recipe.layout, W, H, sizes, recipe.facecam_crop, recipe.game_crop, recipe.panel_tracks)
     manifest: dict = {"id": recipe.id, "title": recipe.title or recipe.id, "width": W, "height": H, "fps": fps,
                       "game_volume_db": _db(cfg.game_volume), "sections": [], "panels": [], "captions": None, "srt": None}
     for p in panels:

@@ -1,7 +1,7 @@
 // Schnell-Editor (MacBook): Ein-/Ausstieg, Cold Open, Layout, Titel, Hook und Untertitel.
 // Änderungen landen im Rezept, der Director rendert neu. Für Feinschnitt: „In Resolve öffnen“.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, clipVideo, fmtDur, sourceVideo, type CaptionWord, type Clip, type Layout, type Range, type Signal, type Word } from '../api';
+import { api, clipVideo, fmtDur, sourceVideo, type CaptionWord, type Clip, type ClipContext, type Layout, type Range, type Signal } from '../api';
 import { TopBar } from '../App';
 import { go, useLive, useSnack } from '../store';
 
@@ -11,7 +11,8 @@ export function EditorPage({ id }: { id?: string }) {
   const snack = useSnack();
   const mainSpeaker = useLive().status?.main_speaker ?? 'Tobias';
   const [clip, setClip] = useState<Clip | null>(null);
-  const [ctx, setCtx] = useState<{ t0: number; t1: number; words: Word[]; signals: Signal[] } | null>(null);
+  const [ctx, setCtx] = useState<ClipContext | null>(null);
+  const [slots, setSlots] = useState<Record<string, string>>({});
   const [main, setMain] = useState<Range | null>(null);
   const [cold, setCold] = useState<Range | null>(null);
   const [layout, setLayout] = useState<Layout>('split');
@@ -26,7 +27,7 @@ export function EditorPage({ id }: { id?: string }) {
   useEffect(() => {
     if (!id) return;
     api.clip(id).then((c) => {
-      setClip(c); setMain(c.main); setCold(c.cold_open); setLayout(c.layout); setTitle(c.title); setHook(c.hook_text);
+      setClip(c); setMain(c.main); setCold(c.cold_open); setLayout(c.layout); setSlots(c.panel_tracks ?? {}); setTitle(c.title); setHook(c.hook_text);
       setCaptionsOn(c.captions_enabled);
     }).catch((e) => snack((e as Error).message, true));
     api.context(id).then(setCtx).catch(() => undefined);
@@ -74,7 +75,7 @@ export function EditorPage({ id }: { id?: string }) {
     if (!clip || !main) return;
     setBusy(true);
     try {
-      const changes: Partial<Clip> = { main, cold_open: cold, layout, title, hook_text: hook, captions_enabled: captionsOn };
+      const changes: Partial<Clip> = { main, cold_open: cold, layout, panel_tracks: slots, title, hook_text: hook, captions_enabled: captionsOn };
       if (Object.keys(edits).length || ctx) changes.captions = captions;
       const c = await api.update(clip.id, changes);
       setClip(c); snack('Gespeichert – wird neu gerendert');
@@ -132,6 +133,9 @@ export function EditorPage({ id }: { id?: string }) {
                 {([['split', 'Facecam + Game'], ['facecam', 'Nur Facecam'], ['game', 'Nur Game']] as [Layout, string][]).map(([v, l]) =>
                   <button key={v} className={layout === v ? 'on' : ''} onClick={() => setLayout(v)}>{l}</button>)}
               </div>
+              <LayoutPreview clip={clip} layout={layout} slots={slots} tracks={ctx?.video_tracks ?? []} master={video}
+                onSlot={(slot, role) => setSlots({ ...slots, [slot]: role })}
+                dirty={layout !== clip.layout || JSON.stringify(slotOf(slots)) !== JSON.stringify(slotOf(clip.panel_tracks ?? {}))} />
               <label className="field"><span>Titel</span><input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} /></label>
               <label className="field"><span>Hook-Einblendung (erste 2,5 s)</span><input value={hook} maxLength={60} onChange={(e) => setHook(e.target.value)} /></label>
               <label className="switch"><input type="checkbox" checked={captionsOn} onChange={(e) => setCaptionsOn(e.target.checked)} />Untertitel einblenden</label>
@@ -208,6 +212,89 @@ function Trim({ ctx, main, cold, now, onMain, onSeek }: {
         <span className="handle r" onPointerDown={start('r')} role="slider" aria-label="Ausstieg" aria-valuenow={main.end} />
       </div>
       <div className="head" style={{ left: pct(now) }} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Layout-Vorschau
+// Zeigt sofort, wie das 9:16-Bild aussieht (gleiche Ausschnitt-Rechnung wie render/layout.py) und läuft synchron
+// zur Quelle. Übernommen wird es erst mit „Speichern & rendern“.
+const SPLIT_TOP = 0.4;
+const slotOf = (s: Record<string, string>) => ({ facecam: s.facecam || 'facecam', game: s.game || 'game' });
+
+function fitCrop(sw: number, sh: number, roi: number[] | null, aspect: number) {
+  const [rx, ry, rw, rh] = roi ?? [0, 0, 1, 1];
+  const bx = rx * sw, by = ry * sh, bw = rw * sw, bh = rh * sh;
+  let w = bw / bh > aspect ? bh * aspect : bw;
+  let h = bw / bh > aspect ? bh : bw / aspect;
+  w = Math.min(w, sw); h = Math.min(h, sh);
+  if (w / h > aspect) w = h * aspect; else h = w / aspect;
+  const x = Math.min(Math.max(0, bx + bw / 2 - w / 2), sw - w);
+  const y = Math.min(Math.max(0, by + bh / 2 - h / 2), sh - h);
+  return { x, y, w, h };
+}
+
+function Panel({ src, roi, w, h, label, master }: { src: string; roi: number[] | null; w: number; h: number; label: string;
+  master: React.RefObject<HTMLVideoElement | null> }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [size, setSize] = useState<[number, number]>([1920, 1080]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const m = master.current, v = ref.current;
+    if (!m || !v) return;
+    const sync = () => {
+      if (Math.abs(v.currentTime - m.currentTime) > 0.25) v.currentTime = m.currentTime;
+      if (m.paused && !v.paused) v.pause();
+      if (!m.paused && v.paused) v.play().catch(() => undefined);
+    };
+    const evs = ['play', 'pause', 'seeked', 'timeupdate'];
+    evs.forEach((e) => m.addEventListener(e, sync));
+    sync();
+    return () => evs.forEach((e) => m.removeEventListener(e, sync));
+  }, [master, src]);
+  const c = fitCrop(size[0], size[1], roi, w / h);
+  const k = w / c.w;
+  return (
+    <div className="lp-panel" style={{ width: w, height: h }}>
+      <video ref={ref} src={src} muted playsInline preload="auto" onError={() => setFailed(true)}
+        onLoadedMetadata={(e) => { setFailed(false); const v = e.currentTarget; if (v.videoWidth) setSize([v.videoWidth, v.videoHeight]); }}
+        style={{ width: size[0] * k, height: size[1] * k, left: -c.x * k, top: -c.y * k }} />
+      <span className="lp-label">{failed ? `${label} – kein Material` : label}</span>
+    </div>
+  );
+}
+
+function LayoutPreview({ clip, layout, slots, tracks, master, onSlot, dirty }: {
+  clip: Clip; layout: Layout; slots: Record<string, string>; tracks: { role: string; name: string }[];
+  master: React.RefObject<HTMLVideoElement | null>; onSlot: (slot: string, role: string) => void; dirty: boolean;
+}) {
+  const W = 180, H = 320, topH = Math.round(H * SPLIT_TOP);
+  const sl = slotOf(slots);
+  const name = (r: string) => tracks.find((t) => t.role === r)?.name ?? r;
+  const has = (r: string) => tracks.some((t) => t.role === r);
+  const panels = layout === 'split'
+    ? [{ role: sl.facecam, roi: clip.facecam_crop, h: topH }, { role: sl.game, roi: clip.game_crop, h: H - topH }]
+    : layout === 'facecam' ? [{ role: sl.facecam, roi: clip.facecam_crop, h: H }] : [{ role: sl.game, roi: clip.game_crop, h: H }];
+  const pick = (slot: 'facecam' | 'game', label: string) => (
+    <label className="field"><span>{label}</span>
+      <select value={sl[slot]} onChange={(e) => onSlot(slot, e.target.value)}>
+        {!has(sl[slot]) && <option value={sl[slot]}>{name(sl[slot])} (kein Bild)</option>}
+        {tracks.map((t) => <option key={t.role} value={t.role}
+          disabled={layout === 'split' && t.role === sl[slot === 'facecam' ? 'game' : 'facecam']}>{t.name}</option>)}
+      </select></label>
+  );
+  return (
+    <div className="lp">
+      <div className="lp-frame" style={{ width: W, height: H }} aria-label="Layout-Vorschau">
+        {panels.map((p, i) => <Panel key={`${i}-${p.role}`} src={sourceVideo(clip, p.role)} roi={p.roi} w={W} h={p.h} label={name(p.role)} master={master} />)}
+      </div>
+      <div className="list grow" style={{ gap: 8 }}>
+        {layout !== 'game' && pick('facecam', layout === 'split' ? 'Bild oben' : 'Bild')}
+        {layout !== 'facecam' && pick('game', layout === 'split' ? 'Bild unten' : 'Bild')}
+        <span className="hint">Vorschau läuft mit der Quelle mit. {dirty
+          ? <b style={{ color: 'var(--primary)' }}>Geändert – mit „Speichern & rendern“ übernehmen.</b>
+          : 'Entspricht dem gerenderten Clip.'}</span>
+      </div>
     </div>
   );
 }

@@ -233,25 +233,33 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         r = clip_or_404(cid)
         span = r.span()
         t0, t1 = span.start - pad, span.end + pad
+        srcs = d.sources(r.stream_id, span)
+        names = {i["role"]: i["name"] for i in d.cfg.tracks.info()}
         return {"t0": t0, "t1": t1, "words": [w.model_dump() for w in d.db.words(r.stream_id, t0, t1)],
-                "signals": [s.model_dump() for s in d.db.signals(r.stream_id, t0, t1)]}
+                "signals": [s.model_dump() for s in d.db.signals(r.stream_id, t0, t1)],
+                "video_tracks": [{"role": v, "name": names.get(v, v)} for v in d.video_roles() if v in srcs]}
 
     @app.get("/api/clips/{cid}/source.mp4")
-    async def source_preview(cid: str, pad: float = 30):
-        """Vorschau des Quellmaterials um den Clip (Facecam oder Game, 540p), für die Trimmleiste."""
+    async def source_preview(cid: str, pad: float = 30, role: str = ""):
+        """Vorschau des Quellmaterials um den Clip (540p), für Trimmleiste und Layout-Vorschau.
+        Ohne role: Game bzw. Facecam je nach Layout. Alle Spuren decken dieselbe Zeitspanne ab (synchron)."""
         r = clip_or_404(cid)
         span = r.span()
         rng = Range(start=span.start - pad, end=span.end + pad)
-        out = d.work / r.stream_id / r.id / f"source_{int(rng.start)}_{int(rng.end)}.mp4"
+        if role and role not in d.video_roles():
+            raise HTTPException(404, "Spur ohne Bild")
+        tag = f"_{role}" if role else ""
+        out = d.work / r.stream_id / r.id / f"source{tag}_{int(rng.start)}_{int(rng.end)}.mp4"
         if not out.exists():
             srcs = d.sources(r.stream_id, rng)
-            role = "game" if r.layout.value != "facecam" and "game" in srcs else "facecam"
+            if not role:
+                role = "game" if r.layout.value != "facecam" and "game" in srcs else "facecam"
             if role not in srcs:
                 raise HTTPException(404, "Kein Quellmaterial mehr (archiviert?)")
             from ..ingest.segments import cut_for
 
             src = srcs[role]
-            cut = cut_for(src.covering(rng), rng.start, rng.end, out.parent, "preview", src.offset)
+            cut = cut_for(src.covering(rng), rng.start, rng.end, out.parent, f"preview{tag}", src.offset)
             await asyncio.to_thread(media.run, [media.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0",
                                                 "-ss", f"{cut.offset:.3f}", "-t", f"{rng.duration:.3f}", "-i", str(cut.concat),
                                                 "-vf", "scale=-2:540", "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",

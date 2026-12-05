@@ -19,7 +19,7 @@ class Box:
 
 @dataclass(frozen=True)
 class Panel:
-    track: str          # "facecam" oder "game"
+    track: str          # Spur (Rolle), deren Bild hier liegt – meist "facecam" oder "game"
     crop: Box           # Ausschnitt in Quellpixeln
     dest: Box           # Ziel im 1080×1920-Bild
 
@@ -55,29 +55,36 @@ def fit_crop(src_w: int, src_h: int, roi: list[float] | None, aspect: float) -> 
 
 
 def plan(layout: Layout, out_w: int, out_h: int, sizes: dict[str, tuple[int, int]],
-         facecam_roi: list[float] | None, game_roi: list[float] | None) -> list[Panel]:
-    """Liefert die Panels für ein Layout. `sizes` enthält nur vorhandene Videospuren."""
-    if layout == Layout.split and not ("facecam" in sizes and "game" in sizes):
-        layout = Layout.facecam if "facecam" in sizes else Layout.game
-    if layout == Layout.facecam and "facecam" not in sizes:
-        layout = Layout.game
-    if layout == Layout.game and "game" not in sizes:
+         facecam_roi: list[float] | None, game_roi: list[float] | None,
+         slots: dict[str, str] | None = None) -> list[Panel]:
+    """Liefert die Panels für ein Layout. `sizes` enthält nur vorhandene Videospuren.
+
+    slots ordnet den Bildbereichen eine Spur zu: "facecam" = oben bzw. „Nur Facecam“, "game" = unten bzw.
+    „Nur Game“. Ohne Angabe liegt dort die gleichnamige Spur."""
+    top = (slots or {}).get("facecam") or "facecam"
+    bottom = (slots or {}).get("game") or "game"
+    if top == bottom and layout == Layout.split:
         layout = Layout.facecam
-    if not sizes:
+    if layout == Layout.split and not (top in sizes and bottom in sizes):
+        layout = Layout.facecam if top in sizes else Layout.game
+    if layout == Layout.facecam and top not in sizes:
+        layout = Layout.game
+    if layout == Layout.game and bottom not in sizes:
+        layout = Layout.facecam
+    if not sizes or (top not in sizes and bottom not in sizes):
         raise ValueError("Keine Videospur vorhanden")
 
     if layout == Layout.split:
         top_h = _even(out_h * SPLIT_FACECAM_SHARE)
         bot_h = out_h - top_h
-        fw, fh = sizes["facecam"]
-        gw, gh = sizes["game"]
+        fw, fh = sizes[top]
+        gw, gh = sizes[bottom]
         return [
-            Panel("facecam", fit_crop(fw, fh, facecam_roi, out_w / top_h), Box(0, 0, out_w, top_h)),
-            Panel("game", fit_crop(gw, gh, game_roi, out_w / bot_h), Box(0, top_h, out_w, bot_h)),
+            Panel(top, fit_crop(fw, fh, facecam_roi, out_w / top_h), Box(0, 0, out_w, top_h)),
+            Panel(bottom, fit_crop(gw, gh, game_roi, out_w / bot_h), Box(0, top_h, out_w, bot_h)),
         ]
-    track = "facecam" if layout == Layout.facecam else "game"
+    track, roi = (top, facecam_roi) if layout == Layout.facecam else (bottom, game_roi)
     w, h = sizes[track]
-    roi = facecam_roi if track == "facecam" else game_roi
     return [Panel(track, fit_crop(w, h, roi, out_w / out_h), Box(0, 0, out_w, out_h))]
 
 

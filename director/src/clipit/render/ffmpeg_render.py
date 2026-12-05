@@ -57,8 +57,8 @@ def build_command(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCf
     """Erzeugt den FFmpeg-Aufruf und den Inhalt der ASS-Datei."""
     workdir.mkdir(parents=True, exist_ok=True)
     W, H, fps = cfg.width, cfg.height, cfg.fps
-    sizes = {t: s.size() for t, s in sources.items() if t in ("facecam", "game") and s.size()}
-    panels = lay.plan(recipe.layout, W, H, sizes, recipe.facecam_crop, recipe.game_crop)
+    sizes = {t: s.size() for t, s in sources.items() if s.video and s.size()}
+    panels = lay.plan(recipe.layout, W, H, sizes, recipe.facecam_crop, recipe.game_crop, recipe.panel_tracks)
     gv = cfg.game_volume if game_volume is None else game_volume
 
     args: list[str] = [media.FFMPEG, "-hide_banner", "-v", "error", "-y"]
