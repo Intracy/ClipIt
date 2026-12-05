@@ -322,6 +322,53 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         except Exception as e:  # noqa: BLE001
             raise HTTPException(400, str(e))
 
+    # -------------------------------------------------------------- Twitch-Anmeldung (Gerätecode)
+    twitch_login: dict = {}
+
+    @app.post("/api/twitch/login")
+    async def twitch_login_start():
+        """Startet die Anmeldung: liefert Code und Adresse (twitch.tv/activate)."""
+        import httpx
+
+        from ..twitch_auth import DeviceLogin, TwitchAuthError
+        vals = store.read_env(store.env_path())
+        try:
+            dl = DeviceLogin(vals.get("TWITCH_CLIENT_ID", "").strip(), vals.get("TWITCH_CLIENT_SECRET", "").strip())
+            async with httpx.AsyncClient(timeout=15) as http:
+                out = await dl.start(http)
+        except (TwitchAuthError, httpx.HTTPError) as e:
+            raise HTTPException(400, str(e))
+        twitch_login["dl"] = dl
+        return out
+
+    @app.get("/api/twitch/login")
+    async def twitch_login_poll():
+        """Wartet auf die Bestätigung; danach Refresh-Token speichern und ClipIt neu starten."""
+        import httpx
+
+        from ..twitch_auth import TwitchAuthError
+        dl = twitch_login.get("dl")
+        if not dl:
+            raise HTTPException(404, "Keine Anmeldung gestartet")
+        try:
+            async with httpx.AsyncClient(timeout=15) as http:
+                r = await dl.poll(http)
+        except (TwitchAuthError, httpx.HTTPError) as e:
+            twitch_login.pop("dl", None)
+            raise HTTPException(400, str(e))
+        if r["state"] != "ok":
+            return {"state": "pending"}
+        twitch_login.pop("dl", None)
+        store.write_env(store.env_path(), {"TWITCH_REFRESH_TOKEN": r["refresh_token"]})
+        want = d.cfg.twitch.broadcaster_login.strip().lower()
+        warn = ""
+        if r["login"] and want and r["login"].lower() != want:
+            warn = f"Angemeldet als „{r['login']}“, eingestellt ist aber der Kanal „{d.cfg.twitch.broadcaster_login}“."
+        await d.log(f"Twitch verbunden als {r['login'] or '?'} – ClipIt startet neu")
+        d.stop.set()
+        asyncio.get_running_loop().run_in_executor(None, store.restart_self, 1.5)
+        return {"state": "ok", "login": r["login"], "scopes": r["scopes"], "warning": warn, "restart": True}
+
     @app.get("/api/streams/{sid}/recordings")
     async def recordings_info(sid: str):
         """Größe des Rohmaterials (für die Rückfrage vor dem Löschen)."""

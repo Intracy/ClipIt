@@ -11,7 +11,9 @@ als Signale, die Kategorie für das Layout-Preset. Ohne Twitch-Zugang läuft all
 
 ## 2. Token mit Refresh-Token holen
 
-Am einfachsten mit der Twitch CLI (<https://dev.twitch.tv/docs/cli/>):
+**Am einfachsten im Dashboard:** Setup → Twitch → „Mit Twitch verbinden“. Auf twitch.tv/activate mit dem Streamer-Konto anmelden und den angezeigten Code bestätigen – ClipIt speichert den Refresh-Token selbst und startet neu. Dafür braucht die Twitch-App keine Weiterleitungsadresse.
+
+Alternativ mit der Twitch CLI (<https://dev.twitch.tv/docs/cli/>):
 
 ```bash
 brew install twitchdev/twitch/twitch-cli

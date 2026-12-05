@@ -19,7 +19,7 @@ type Field =
   | { k: string; label: string; type: 'select'; options: [string, string][]; help?: string }
   | { k: string; label: string; type: 'secret'; help?: string };
 
-interface Section { id: string; title: string; icon: string; intro?: string; test?: string; fields: Field[]; extra?: 'stream-deck' | 'obs' | 'prices' | 'emotes' | 'discover' }
+interface Section { id: string; title: string; icon: string; intro?: string; test?: string; fields: Field[]; extra?: 'stream-deck' | 'obs' | 'prices' | 'emotes' | 'discover' | 'twitch' }
 
 const CLAUDE_MODELS: [string, string][] = [
   ['claude-haiku-5-5', 'Haiku 5.5 – schnell, günstig'],
@@ -72,11 +72,11 @@ const SECTIONS: Section[] = [
     ],
   },
   {
-    id: 'twitch', title: 'Twitch', icon: 'live_tv', test: 'twitch', fields: [
+    id: 'twitch', title: 'Twitch', icon: 'live_tv', test: 'twitch', extra: 'twitch', fields: [
       { k: 'twitch.broadcaster_login', label: 'Kanalname', type: 'text' },
       { k: '$TWITCH_CLIENT_ID', label: 'Client-ID', type: 'secret' },
       { k: '$TWITCH_CLIENT_SECRET', label: 'Client-Secret', type: 'secret' },
-      { k: '$TWITCH_REFRESH_TOKEN', label: 'Refresh-Token', type: 'secret', help: 'Mit der Twitch CLI erzeugen – Anleitung in docs/06-twitch.md.' },
+      { k: '$TWITCH_REFRESH_TOKEN', label: 'Refresh-Token', type: 'secret', help: 'Am einfachsten unten mit „Mit Twitch verbinden“ – dann wird er automatisch eingetragen.' },
       { k: 'twitch.latency_s', label: 'Stream-Verzögerung (s)', type: 'number', step: 0.5, min: 0, help: 'Für Zuschauer-Clips ohne genaue Position.' },
       { k: 'twitch.clips_after_end_h', label: 'Zuschauer-Clips nach Streamende holen (h)', type: 'number', min: 0 },
     ],
@@ -270,6 +270,9 @@ export function SettingsPage() {
         <span className="hint">Stream Deck → System → Website (im Hintergrund):</span>
         <code className="mono small" style={{ wordBreak: 'break-all' }}>{origin}/api/trigger/deck?key={draft.server.trigger_key || '…'}</code>
       </div>
+    );
+    if (s.extra === 'twitch') return (
+      <TwitchConnect ready={!!data.secrets.TWITCH_CLIENT_ID?.set} unsaved={JSON.stringify(data.config.twitch) !== JSON.stringify(draft.twitch)} />
     );
     if (s.extra === 'obs') return (
       <div className="list">
@@ -602,6 +605,68 @@ function ObsDirect({ disabled }: { disabled: boolean }) {
         <div className="test-result ok"><span className="ms">check_circle</span>
           {state.result.done.length ? `${state.result.done.length} Änderungen in OBS ausgeführt. Platzhalter-Quellen in OBS noch auf das richtige Gerät stellen.` : 'Alles schon eingerichtet.'}</div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Twitch verbinden (Gerätecode)
+type TwLogin = null | 'starting' | { code: string; url: string; until: number; interval: number } | { done: string; warning?: string } | { error: string };
+function TwitchConnect({ ready, unsaved }: { ready: boolean; unsaved: boolean }) {
+  const [st, setSt] = useState<TwLogin>(null);
+  const start = async () => {
+    setSt('starting');
+    try {
+      const r = await fetch('/api/twitch/login', { method: 'POST' });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail ?? 'Fehler');
+      setSt({ code: j.user_code, url: j.verification_uri, until: Date.now() + j.expires_in * 1000, interval: j.interval });
+    } catch (e) { setSt({ error: (e as Error).message }); }
+  };
+  const waiting = st && typeof st === 'object' && 'code' in st ? st : null;
+  useEffect(() => {
+    if (!waiting) return;
+    let stop = false;
+    const tick = async () => {
+      if (stop) return;
+      try {
+        const r = await fetch('/api/twitch/login');
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.detail ?? 'Fehler');
+        if (j.state === 'ok') {
+          setSt({ done: j.login, warning: j.warning });
+          setTimeout(() => location.reload(), 6000);   // ClipIt startet neu
+          return;
+        }
+      } catch (e) { setSt({ error: (e as Error).message }); return; }
+      if (Date.now() < waiting.until) setTimeout(tick, Math.max(2, waiting.interval) * 1000);
+      else setSt({ error: 'Code abgelaufen – bitte neu starten' });
+    };
+    const t = setTimeout(tick, Math.max(2, waiting.interval) * 1000);
+    return () => { stop = true; clearTimeout(t); };
+  }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="list">
+      <span className="label">Konto verbinden</span>
+      {!waiting && !(st && typeof st === 'object' && 'done' in st) && (
+        <button className="btn" style={{ alignSelf: 'flex-start' }} disabled={!ready || unsaved || st === 'starting'} onClick={start}>
+          <span className="ms">link</span>{st === 'starting' ? 'Frage Code an …' : 'Mit Twitch verbinden'}</button>
+      )}
+      {waiting && (
+        <div className="card" style={{ background: 'var(--surface-low)' }}>
+          <p style={{ margin: 0 }}>1. <a href={waiting.url.includes('device-code=') ? waiting.url : `${waiting.url}?device-code=${waiting.code}`} target="_blank" rel="noreferrer">twitch.tv/activate</a> öffnen – auf diesem oder einem anderen Gerät</p>
+          <p style={{ margin: '6px 0' }}>2. Mit dem <b>Streamer-Konto</b> anmelden und diesen Code bestätigen:</p>
+          <div className="mono" style={{ fontSize: 28, letterSpacing: 4, fontWeight: 700 }}>{waiting.code}</div>
+          <span className="hint"><span className="ms spin" style={{ fontSize: 14 }}>progress_activity</span> Warte auf Bestätigung … ClipIt speichert den Zugang danach selbst und startet kurz neu.</span>
+        </div>
+      )}
+      {st && typeof st === 'object' && 'done' in st && (
+        <div className="test-result ok"><span className="ms">check_circle</span>Verbunden{st.done ? ` als ${st.done}` : ''} – ClipIt startet neu …{st.warning ? ` ${st.warning}` : ''}</div>
+      )}
+      {st && typeof st === 'object' && 'error' in st && <div className="test-result bad"><span className="ms">error</span>{st.error}</div>}
+      <span className="hint">
+        {!ready ? 'Erst Client-ID und Client-Secret eintragen und speichern. ' : unsaved ? 'Erst speichern. ' : ''}
+        Die Twitch-App braucht keine Weiterleitungsadresse dafür. Ein bereits eingetragener Refresh-Token wird ersetzt.
+      </span>
     </div>
   );
 }
