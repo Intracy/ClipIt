@@ -6,7 +6,8 @@ Zwei Schritte, damit nichts ungefragt geändert wird:
 
 Je ISO-Spur (feste und zusätzliche aus dem Setup):
   - Szene „ISO <Name>“ anlegen, falls sie fehlt
-  - die OBS-Quelle hineinlegen (fehlt sie in OBS, wird ein Platzhalter angelegt: Kamera bzw. Mikrofon)
+  - die OBS-Quelle hineinlegen (fehlt sie in OBS, wird ein Platzhalter angelegt: Kamera bzw. Mikrofon;
+    bei Facecam/Game/Gäste nur, wenn die eingestellte Quelle in OBS existiert)
   - „ClipIt Sync“ hineinlegen (für die Sync-Messung) und dessen Ton auf die Audiospur der ISO legen
   - Source-Record-Filter „ClipIt → <pfad>“ anlegen; gibt es ihn schon, nur Adresse, Passwort und Audiospur
     aktualisieren (eigene Bitrate/Encoder-Einstellungen bleiben)
@@ -161,6 +162,10 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
                 put(src, not audio_only)
             if track > 1:
                 track_bits.setdefault(src, set()).add(track)
+        elif iso.get("obs_source") in inputs:
+            # Feste ISOs: Quelle nur hineinlegen, wenn es sie in OBS gibt – keine Platzhalter und keine
+            # Änderung an ihren Audiospuren (die Zuordnung 2/3/4 hat der Streamer in OBS selbst eingerichtet).
+            put(iso["obs_source"], iso["role"] != "guests")
         if SYNC in inputs:
             put(SYNC, True)
             if track > 1:

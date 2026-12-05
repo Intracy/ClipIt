@@ -192,7 +192,7 @@ export function LivePage() {
             <TranscriptLag s={s} />
             <div className="ticker" aria-live="off">
               {transcriptLines(words).reverse().slice(0, 8).map((l) => (
-                <div key={l.t}><span className={`spk${l.speaker !== 'Tobias' ? ' guest' : ''}`}>{l.speaker}</span>{l.text}</div>
+                <div key={l.t}><span className={`spk${l.speaker !== (s?.main_speaker ?? 'Tobias') ? ' guest' : ''}`}>{l.speaker}</span>{l.text}</div>
               ))}
               {words.length === 0 && <div className="muted">Noch kein Text.</div>}
             </div>

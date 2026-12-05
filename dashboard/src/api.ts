@@ -69,6 +69,7 @@ export interface StatusData {
   offsets_ms: Record<string, number>;
   transcript_lag_s: number | null;
   transcript?: TranscriptState | null;
+  main_speaker?: string;
   render_queue: number;
   jobs: Job[];
   clips: Record<Status, number>;

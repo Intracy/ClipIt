@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, clipVideo, fmtDur, sourceVideo, type CaptionWord, type Clip, type Layout, type Range, type Signal, type Word } from '../api';
 import { TopBar } from '../App';
-import { go, useSnack } from '../store';
+import { go, useLive, useSnack } from '../store';
 
 const MAX = 60;
 
 export function EditorPage({ id }: { id?: string }) {
   const snack = useSnack();
+  const mainSpeaker = useLive().status?.main_speaker ?? 'Tobias';
   const [clip, setClip] = useState<Clip | null>(null);
   const [ctx, setCtx] = useState<{ t0: number; t1: number; words: Word[]; signals: Signal[] } | null>(null);
   const [main, setMain] = useState<Range | null>(null);
@@ -144,7 +145,7 @@ export function EditorPage({ id }: { id?: string }) {
                     const inside = w.t1 > main.start && w.t0 < main.end;
                     const cur = now >= w.t0 && now < w.t1;
                     return (
-                      <button key={i} className={`w${inside ? ' in' : ''}${cur ? ' now' : ''}${w.speaker !== 'Tobias' ? ' guest' : ''}`}
+                      <button key={i} className={`w${inside ? ' in' : ''}${cur ? ' now' : ''}${w.speaker !== mainSpeaker ? ' guest' : ''}`}
                         onClick={() => seek(w.t0)}
                         onDoubleClick={() => { const t = prompt('Wort korrigieren (leer = entfernen)', edits[i] ?? w.text); if (t !== null) setEdits({ ...edits, [i]: t }); }}>
                         {edits[i] ?? w.text}

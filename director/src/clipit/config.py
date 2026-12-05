@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 DEFAULT_CONFIG = Path("~/ClipIt/clipit.toml").expanduser()
 
@@ -31,6 +31,24 @@ class Paths(BaseModel):
 CORE_TRACKS = {"facecam": "Facecam", "game": "Game", "guests": "Gäste (Discord)"}
 CORE_AUDIO_TRACK = {"facecam": 2, "game": 3, "guests": 4}
 ISO_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,31}$")
+
+
+class CoreIso(BaseModel):
+    """Einstellbares an den festen ISO-Spuren. Pfad und Audiospur (2/3/4) bleiben fest, weil Layout,
+    Sync und die OBS-Vorlagen darauf aufbauen. Die Spiel-Lautstärke im Clip steht in render.game_volume."""
+    name: str = ""
+    obs_source: str = ""          # Quelle in OBS für die ISO-Szene (Einrichtung per Knopf)
+    transcribe: bool = False
+    speaker: str = ""             # Sprechername im Transkript (Facecam = Hauptsprecher, eigene Untertitelfarbe)
+    mix: bool = True              # Ton in die Clips mischen
+    volume: float = Field(1.0, ge=0, le=2)
+
+
+CORE_DEFAULTS = {
+    "facecam": {"name": "Facecam", "obs_source": "Kamera", "transcribe": True, "speaker": "Tobias"},
+    "game": {"name": "Game", "obs_source": "Spiel", "transcribe": False, "speaker": "Game"},
+    "guests": {"name": "Gäste (Discord)", "obs_source": "Discord", "transcribe": True, "speaker": "Gäste"},
+}
 
 
 class ExtraIso(BaseModel):
@@ -66,9 +84,32 @@ class Tracks(BaseModel):
     game: str = "game"
     guests: str = "guests"
     extra: list[ExtraIso] = Field(default_factory=list)
+    core: dict[str, CoreIso] = Field(default_factory=dict, validate_default=True)
+
+    @field_validator("core", mode="before")
+    @classmethod
+    def _core_defaults(cls, v):
+        """Teilangaben (z. B. nur speaker in clipit.toml) mit den Standardwerten der Spur ergänzen."""
+        v = v or {}
+        out = {}
+        for role, dflt in CORE_DEFAULTS.items():
+            given = v.get(role) or {}
+            if isinstance(given, BaseModel):
+                given = given.model_dump()
+            out[role] = {**dflt, **given}
+        return out
 
     @model_validator(mode="after")
     def _unique(self) -> "Tracks":
+        core = {}
+        for role, dflt in CORE_DEFAULTS.items():   # fehlende Felder/Spuren mit Standardwerten füllen
+            c = self.core[role]
+            for k in ("name", "obs_source", "speaker"):
+                if not getattr(c, k).strip():
+                    setattr(c, k, dflt[k])
+                setattr(c, k, getattr(c, k).strip())
+            core[role] = c
+        self.core = core
         seen = set(self.all_core().values())
         used = set(CORE_AUDIO_TRACK.values())
         free = [5, 6]
@@ -89,6 +130,10 @@ class Tracks(BaseModel):
                                      "(Stream-Mix) oder eine vorhandene Spur fest zuweisen")
                 e.audio_track = nxt
                 used.add(nxt)
+        speakers = [c.speaker for c in core.values() if c.transcribe] + [e.speaker for e in self.extra if e.transcribe]
+        dup = {x for x in speakers if speakers.count(x) > 1}
+        if dup:
+            raise ValueError(f"Sprechername „{dup.pop()}“ mehrfach vergeben – jede transkribierte Spur braucht einen eigenen")
         return self
 
     def all_core(self) -> dict[str, str]:
@@ -103,9 +148,13 @@ class Tracks(BaseModel):
 
     def info(self) -> list[dict]:
         """Alle Spuren mit Anzeigename und Eigenschaften (für Dashboard und OBS-Export)."""
-        core = [{"role": r, "path": p, "name": CORE_TRACKS[r], "audio_only": False, "core": True,
-                 "audio_track": CORE_AUDIO_TRACK[r]} for r, p in self.all_core().items()]
+        core = [{"role": r, "path": p, "audio_only": False, "core": True, "audio_track": CORE_AUDIO_TRACK[r],
+                 "id": r, **self.core[r].model_dump()} for r, p in self.all_core().items()]
         return core + [{"role": e.id, "path": e.id, "core": False, **e.model_dump()} for e in self.extra]
+
+    @property
+    def main_speaker(self) -> str:
+        return self.core["facecam"].speaker
 
     def audio_only(self, role: str) -> bool:
         e = self.extra_by_id(role)
@@ -170,6 +219,10 @@ class RenderCfg(BaseModel):
     target_min_seconds: float = 20
     target_max_seconds: float = 45
     game_volume: float = 0.6
+    # Wird aus tracks.core.facecam.speaker gesetzt (nicht in clipit.toml): Untertitelfarbe des Hauptsprechers
+    main_speaker: str = Field("Tobias", exclude=True)
+    core_mix: dict[str, float] = Field(default_factory=dict, exclude=True)   # Lautstärke Facecam/Gäste
+    core_muted: list[str] = Field(default_factory=list, exclude=True)        # feste Spuren ohne Ton im Clip
     font: str = "Space Grotesk"
     caption_size: int = 72
 
@@ -293,6 +346,13 @@ class Settings(BaseModel):
     notify: NotifyCfg = NotifyCfg()
     server: ServerCfg = ServerCfg()
     layouts: dict[str, LayoutPreset] = Field(default_factory=lambda: {"default": LayoutPreset()})
+
+    @model_validator(mode="after")
+    def _derive(self) -> "Settings":
+        self.render.main_speaker = self.tracks.main_speaker
+        self.render.core_mix = {r: c.volume for r, c in self.tracks.core.items() if r != "game"}
+        self.render.core_muted = [r for r, c in self.tracks.core.items() if not c.mix]
+        return self
 
     def layout(self, name: str | None) -> LayoutPreset:
         return self.layouts.get(name or "default") or self.layouts.get("default") or LayoutPreset()

@@ -33,7 +33,6 @@ from .transcribe.live import transcribe_range, transcribe_segment
 from .transcribe.whisper import Transcriber
 
 log = logging.getLogger(__name__)
-GUEST_SPEAKER = "Gäste"
 
 
 class Director:
@@ -50,7 +49,8 @@ class Director:
         self.selector = ClaudeSelector(cfg.claude, cfg.render, self.db, prices)
         self.live_tx = Transcriber(cfg.transcribe.backend, cfg.transcribe.live_model, cfg.transcribe.language)
         self.final_tx = Transcriber(cfg.transcribe.backend, cfg.transcribe.final_model, cfg.transcribe.language)
-        self.voice = VoiceTrigger(cfg.transcribe.voice_phrases, cfg.moment.voice_cooldown_s)
+        self.voice = VoiceTrigger(cfg.transcribe.voice_phrases, cfg.moment.voice_cooldown_s,
+                                  speaker=cfg.tracks.main_speaker)
         self.stop = asyncio.Event()
         self.render_q: asyncio.Queue[str] = asyncio.Queue()
         self.moments: list[Signal] = []
@@ -76,9 +76,10 @@ class Director:
         return self.cfg.tracks.all()
 
     def tx_roles(self) -> list[tuple[str, str]]:
-        """Spuren fürs Transkript mit Sprechername: Facecam, Gäste und zusätzliche ISOs mit „transkribieren“."""
-        return [("facecam", "Tobias"), ("guests", GUEST_SPEAKER)] + \
-            [(e.id, e.speaker) for e in self.cfg.tracks.extra if e.transcribe]
+        """Spuren fürs Transkript mit Sprechername: alle ISOs (fest und zusätzlich) mit „transkribieren“."""
+        t = self.cfg.tracks
+        return [(r, c.speaker) for r, c in t.core.items() if c.transcribe] + \
+            [(e.id, e.speaker) for e in t.extra if e.transcribe]
 
     def sid(self) -> str | None:
         row = self.db.current_stream()
@@ -724,6 +725,7 @@ class Director:
             "offsets_ms": {k: round(v * 1000) for k, v in offsets.items()},
             "transcript_lag_s": lag,
             "transcript": transcript,
+            "main_speaker": self.cfg.tracks.main_speaker,
             "render_queue": self.render_q.qsize(),
             "jobs": self.db.jobs(),
             "clips": {s.value: sum(1 for c in clips if c.status == s) for s in Status},

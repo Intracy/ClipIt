@@ -409,9 +409,17 @@ interface ExtraIso {
   id: string; name: string; audio_only: boolean; obs_source: string; audio_track: number;
   transcribe: boolean; speaker: string; mix: boolean; volume: number;
 }
-const CORE_ISOS: [string, string, string, number][] = [
-  ['facecam', 'Facecam', 'Kamera + Mikrofon', 2], ['game', 'Game', 'Spiel mit Spielton', 3], ['guests', 'Gäste (Discord)', 'Discord-Ton', 4],
+interface CoreIso { name: string; obs_source: string; transcribe: boolean; speaker: string; mix: boolean; volume: number }
+// Feste ISOs: Pfad und OBS-Audiospur bleiben fest (Layouts, Sync und OBS-Vorlagen bauen darauf), der Rest ist einstellbar
+const CORE_ISOS: [string, string, number, string][] = [
+  ['facecam', 'Kamera + Mikrofon', 2, 'video_camera_front'], ['game', 'Spiel mit Spielton', 3, 'stadia_controller'],
+  ['guests', 'Discord-Ton', 4, 'groups'],
 ];
+const CORE_FALLBACK: Record<string, CoreIso> = {
+  facecam: { name: 'Facecam', obs_source: 'Kamera', transcribe: true, speaker: 'Tobias', mix: true, volume: 1 },
+  game: { name: 'Game', obs_source: 'Spiel', transcribe: false, speaker: 'Game', mix: true, volume: 1 },
+  guests: { name: 'Gäste (Discord)', obs_source: 'Discord', transcribe: true, speaker: 'Gäste', mix: true, volume: 1 },
+};
 const slug = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss')
   .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
 
@@ -435,14 +443,35 @@ function IsoCard({ draft, set }: { draft: Cfg; set: (k: string, v: unknown) => v
       <p className="small muted" style={{ margin: 0 }}>Jede ISO-Spur kommt per Source Record aus OBS, wird als eigene Aufnahme gespeichert, im Live-Reiter angezeigt und archiviert.
         Neue Spuren: anlegen, speichern (richtet den Empfang ein), dann unter „Empfang aus OBS“ die Szenensammlung neu erzeugen und in OBS importieren.</p>
       <div className="iso-list">
-        {CORE_ISOS.map(([cid, label, what, tr]) => (
-          <div key={cid} className="iso-row core">
-            <span className="ms" aria-hidden>{cid === 'game' ? 'stadia_controller' : cid === 'guests' ? 'groups' : 'video_camera_front'}</span>
-            <span className="grow"><b>{label}</b> <span className="muted small">· {what}</span></span>
-            <span className="chip" style={{ height: 24 }}>Spur {tr}</span>
-            <span className="mono small muted">/{cid}</span>
-          </div>
-        ))}
+        {CORE_ISOS.map(([cid, what, tr, icon]) => {
+          const c: CoreIso = { ...CORE_FALLBACK[cid], ...(draft.tracks?.core?.[cid] ?? {}) };
+          const up = (k: keyof CoreIso, v: unknown) => set(`tracks.core.${cid}`, { ...c, [k]: v });
+          const game = cid === 'game';
+          const vol: number = game ? (draft.render?.game_volume ?? 0.6) : c.volume;
+          return (
+            <div key={cid} className="iso-row card" style={{ background: 'var(--surface-low)' }}>
+              <div className="row">
+                <span className="ms" aria-hidden>{icon}</span>
+                <span className="grow"><b>{c.name || CORE_FALLBACK[cid].name}</b> <span className="mono small muted">/{cid}</span> <span className="muted small">· {what}</span></span>
+                <span className="chip" style={{ height: 24 }} title="Feste Spur – Pfad und Audiospur lassen sich nicht ändern">
+                  <span className="ms" style={{ fontSize: 16 }}>lock</span>Spur {tr}</span>
+              </div>
+              <div className="iso-grid">
+                <label className="field"><span>Anzeigename</span><input value={c.name} placeholder={CORE_FALLBACK[cid].name} onChange={(ev) => up('name', ev.target.value)} /></label>
+                <label className="field"><span>Quelle in OBS</span><input value={c.obs_source} placeholder={CORE_FALLBACK[cid].obs_source} onChange={(ev) => up('obs_source', ev.target.value)} />
+                  <span className="hint">Wird beim Anlegen in OBS in die ISO-Szene gelegt, wenn es sie gibt (kein Platzhalter).</span></label>
+                <label className="field"><span>Lautstärke im Clip ({Math.round(vol * 100)} %)</span>
+                  <input type="range" min={0} max={game ? 1 : 2} step={0.05} value={vol}
+                    onChange={(ev) => (game ? set('render.game_volume', Number(ev.target.value)) : up('volume', Number(ev.target.value)))} /></label>
+                <label className="switch"><input type="checkbox" checked={c.mix} onChange={(ev) => up('mix', ev.target.checked)} />Ton in Clips mischen</label>
+                <label className="switch"><input type="checkbox" checked={c.transcribe} onChange={(ev) => up('transcribe', ev.target.checked)} />Live transkribieren</label>
+                {c.transcribe && <label className="field"><span>Sprechername im Transkript{cid === 'facecam' ? ' (Hauptsprecher)' : ''}</span>
+                  <input value={c.speaker} placeholder={CORE_FALLBACK[cid].speaker} onChange={(ev) => up('speaker', ev.target.value)} />
+                  {cid === 'facecam' && <span className="hint">Untertitel in Hauptfarbe, Sprachbefehle („Clip das“) gelten nur für diesen Sprecher. Bereits transkribierte Wörter behalten den alten Namen.</span>}</label>}
+              </div>
+            </div>
+          );
+        })}
         {extras.map((e, i) => (
           <div key={e.id} className="iso-row card" style={{ background: 'var(--surface-low)' }}>
             <div className="row">

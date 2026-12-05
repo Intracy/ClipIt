@@ -89,7 +89,9 @@ def build_command(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCf
         else:
             filters.append(f"{vparts[0]}null[v{i}]")
         aparts = []
-        mix = [("facecam", 1.0), ("game", gv), ("guests", 1.0)] + \
+        core = cfg.core_mix or {}
+        mix = [(r, gv if r == "game" else core.get(r, 1.0)) for r in ("facecam", "game", "guests")
+               if r not in cfg.core_muted] + \
             [(e.id, e.volume) for e in (extra or []) if e.mix and e.id in sources]
         for track, vol in mix:
             if track in idx and media.has_audio(sources[track].segments[0]["path"]):
@@ -111,7 +113,8 @@ def build_command(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCf
     vout = "[vc]"
     if recipe.captions_enabled and (recipe.captions or recipe.hook_text):
         ass = cap.build_ass(recipe.captions, recipe.ranges(), W, H, lay.caption_y(panels, H), font=cfg.font,
-                            size=cfg.caption_size, hook_text=recipe.hook_text, speaker_colors=recipe.speaker_colors)
+                            size=cfg.caption_size, hook_text=recipe.hook_text, speaker_colors=recipe.speaker_colors,
+                            main_speaker=cfg.main_speaker)
         (workdir / "captions.ass").write_text(ass, encoding="utf-8")
         fonts = f":fontsdir={FONTS_DIR.as_posix()}" if FONTS_DIR.exists() else ""
         # Relativer Dateiname, weil FFmpeg im Arbeitsordner läuft (spart das Escaping von Pfaden im Filter).

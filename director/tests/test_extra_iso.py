@@ -110,3 +110,30 @@ def test_export_endpoint_iso_only(tmp_path, cfg, monkeypatch):
     assert "ISO Mikro Gast" in _scenes(coll) and not any(n.startswith("ClipIt-Profil") for n in z.namelist())
     assert c.get("/api/obs/export?platform=windows&codec=hevc").status_code == 400
     assert Settings.model_validate(cfg.model_dump()).tracks.extra[0].id == "mic2"
+
+
+def test_core_isos_editable():
+    from clipit.config import Settings
+    t = Tracks()
+    assert t.core["facecam"].speaker == "Tobias" and t.core["guests"].transcribe and not t.core["game"].transcribe
+    t = Tracks(core={"facecam": {"name": "Cam", "speaker": "Tobi", "volume": 1.5},
+                     "guests": {"speaker": "", "mix": False}, "unbekannt": {"name": "x"}})
+    assert set(t.core) == {"facecam", "game", "guests"}
+    assert t.core["guests"].speaker == "Gäste"          # leer → Standard
+    assert t.main_speaker == "Tobi"
+    info = {i["role"]: i for i in t.info()}
+    assert info["facecam"]["name"] == "Cam" and info["facecam"]["audio_track"] == 2 and info["facecam"]["core"]
+    with pytest.raises(ValidationError, match="mehrfach"):
+        Tracks(core={"guests": {"speaker": "Tobias"}})
+    Tracks(core={"game": {"speaker": "Tobias"}})       # nicht transkribiert → egal
+    s = Settings(tracks=t.model_dump())
+    assert s.render.main_speaker == "Tobi" and s.render.core_mix["facecam"] == 1.5 and s.render.core_muted == ["guests"]
+    assert "main_speaker" not in s.render.model_dump() and "core" in s.tracks.model_dump()
+
+
+def test_worker_tx_roles_follow_core():
+    from types import SimpleNamespace
+    from clipit.worker import Director
+    cfg = SimpleNamespace(tracks=Tracks(core={"game": {"transcribe": True}, "guests": {"transcribe": False}},
+                                        extra=[{"id": "mic2", "transcribe": True, "speaker": "Anna"}]))
+    assert Director.tx_roles(SimpleNamespace(cfg=cfg)) == [("facecam", "Tobias"), ("game", "Game"), ("mic2", "Anna")]
