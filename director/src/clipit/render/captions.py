@@ -5,6 +5,7 @@ und springt kurz an. Gäste bekommen eine eigene Farbe. Farben aus dem ueLights-
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from ..models import CaptionWord, Range
@@ -54,7 +55,24 @@ def place(words: list[CaptionWord], ranges: list[Range]) -> list[Placed]:
             b = min(w.t1, r.end) - r.start + offset
             out.append(Placed(a, max(b, a + 0.08), w.text.strip(), w.speaker))
         offset += r.duration
-    return [p for p in out if p.text]
+    return dedupe([p for p in out if p.text])
+
+
+def _key(text: str) -> str:
+    return re.sub(r"[^\wäöüß]+", "", text.lower())
+
+
+def dedupe(words: list[Placed], window: float = 0.8) -> list[Placed]:
+    """Zeitlich sortiert und ohne Doppel: Spricht jemand in mehrere ISO-Spuren (Mikrofon, das auch in der
+    Gäste-Spur landet), transkribiert Whisper denselben Satz zweimal, leicht versetzt. Ohne das stünden
+    beide Fassungen gleichzeitig an derselben Stelle im Bild."""
+    out: list[Placed] = []
+    for w in sorted(words, key=lambda p: (p.t0, p.t1)):
+        k = _key(w.text)
+        if k and any(_key(o.text) == k and o.speaker != w.speaker and abs(o.t0 - w.t0) < window for o in out[-8:]):
+            continue
+        out.append(w)
+    return out
 
 
 def group(words: list[Placed], max_words: int = 3, max_chars: int = 18, gap: float = 0.6) -> list[list[Placed]]:
@@ -104,11 +122,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         lines.append(f"Dialogue: 2,{ass_time(0)},{ass_time(hook_seconds)},Hook,,0,0,0,,"
                      f"{{\\fad(120,200)}}{_escape(hook_text.upper())}")
     x = width // 2
-    for g in group(place(words, ranges)):
-        end_of_group = g[-1].t1 + 0.15
+    groups = group(place(words, ranges))
+    for gi, g in enumerate(groups):
+        # Nie zwei Untertitel gleichzeitig: alle stehen an derselben Stelle und lägen sonst übereinander.
+        nxt = groups[gi + 1][0].t0 if gi + 1 < len(groups) else float("inf")
+        end_of_group = min(g[-1].t1 + 0.15, nxt)
         for i, w in enumerate(g):
             start = w.t0
-            end = g[i + 1].t0 if i + 1 < len(g) else end_of_group
+            end = min(g[i + 1].t0, nxt) if i + 1 < len(g) else end_of_group
+            if end - start < 0.02:
+                continue  # Wort ohne eigene Dauer: steht im nächsten Ereignis ohnehin mit da
             parts = []
             for j, other in enumerate(g):
                 text = _escape(other.text.upper())
@@ -132,6 +155,8 @@ def build_srt(words: list[CaptionWord], ranges: list[Range]) -> str:
         return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
 
     out = []
-    for n, g in enumerate(group(place(words, ranges), max_words=6, max_chars=36), 1):
-        out.append(f"{n}\n{t(g[0].t0)} --> {t(g[-1].t1)}\n{' '.join(w.text for w in g)}\n")
+    groups = group(place(words, ranges), max_words=6, max_chars=36)
+    for n, g in enumerate(groups, 1):
+        end = min(g[-1].t1, groups[n][0].t0) if n < len(groups) else g[-1].t1
+        out.append(f"{n}\n{t(g[0].t0)} --> {t(end)}\n{' '.join(w.text for w in g)}\n")
     return "\n".join(out)
