@@ -24,7 +24,7 @@ from pydantic import BaseModel, ValidationError
 from .. import media
 from .. import connections as conn
 from .. import settings_store as store
-from ..config import Settings
+from ..config import DEFAULT_PRICES, Settings
 from ..models import Range, Source, Status
 from ..resolve import ResolveError, open_in_resolve
 from ..resolve.export import export as export_for_resolve
@@ -414,6 +414,7 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
     @app.get("/api/settings")
     async def get_settings():
         return {"config": cfg.model_dump(mode="json"), "secrets": store.secrets_state(),
+                "default_prices": {k: list(v) for k, v in DEFAULT_PRICES.items()},
                 "mediamtx": {"password_set": bool(store.mediamtx_password()), "path": str(store.mediamtx_path())},
                 "files": {"config": str(store.config_path()), "env": str(store.env_path())}}
 

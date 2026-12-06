@@ -321,7 +321,7 @@ class Director:
         except BudgetExceeded as e:
             await self.log(str(e), "warn")
         except Exception as e:  # noqa: BLE001
-            await self.log(f"Claude nicht erreichbar ({e}), nehme Standardfenster", "warn")
+            await self.log(f"Claude-Auswahl fehlgeschlagen ({e}), nehme Standardfenster", "warn")
         if not cands:
             cands = [Candidate(start=anchor - 30, end=anchor + 5, title=f"Moment {time.strftime('%H:%M', time.localtime(anchor))}",
                                score=50, reason="Standardfenster ohne KI-Auswahl", source=source)]
@@ -682,6 +682,8 @@ class Director:
                     except BudgetExceeded as e:
                         await self.log(str(e), "warn")
                         break
+                    except Exception as e:  # noqa: BLE001
+                        await self.log(f"Endabgleich-Auswahl {prompts.fmt_t(t - a)} fehlgeschlagen: {e}", "warn")
                     t = t_end
             self.db.job_update(jid, status="done", progress=1)
             n = len(self.db.clips(stream_id=sid))

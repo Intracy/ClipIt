@@ -88,24 +88,32 @@ def frames_b64(path: Path, workdir: Path, count: int = 3) -> list[str]:
 
 
 VISION_PROMPT = """Das sind drei Standbilder aus einem Hochkant-Clip für TikTok/Reels/Shorts.
-Prüfe nur diese Punkte und antworte als JSON {"ok": true/false, "hinweise": ["..."]}:
+Prüfe nur diese Punkte und antworte mit "ok" (true/false) und einer Liste "hinweise":
 - Sind private Daten lesbar (E-Mail, Adressen, Passwörter, Discord-DMs, Telefonnummern)?
 - Ist das Bild kaputt (Schwarzbild, eingefroren, Kamera aus, falscher Ausschnitt, Gesicht abgeschnitten)?
 - Verdecken die Untertitel etwas Wichtiges?
 ok=false nur bei echten Problemen."""
 
 
-def vision_check(client, model: str, path: Path, workdir: Path, on_usage=None) -> dict:
+VISION_SCHEMA = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}, "hinweise": {"type": "array", "items": {"type": "string"}}},
+    "required": ["ok", "hinweise"],
+    "additionalProperties": False,
+}
+
+
+def vision_check(client, model: str, path: Path, workdir: Path, on_usage=None, effort: str = "low") -> dict:
+    from ..highlights.claude import answer_text
+
     content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b}}
                for b in frames_b64(path, workdir)]
     content.append({"type": "text", "text": VISION_PROMPT})
-    msg = client.messages.create(model=model, max_tokens=400, messages=[{"role": "user", "content": content}])
+    # Nachdenken zählt gegen max_tokens; 400 reichten dafür nicht und die Prüfung lief ins Leere.
+    msg = client.messages.create(model=model, max_tokens=8000, messages=[{"role": "user", "content": content}],
+                                 output_config={"effort": effort,
+                                                "format": {"type": "json_schema", "schema": VISION_SCHEMA}})
     if on_usage and getattr(msg, "usage", None):
         on_usage(model, msg.usage)
-    text = "".join(getattr(b, "text", "") for b in msg.content)
-    m = re.search(r"\{.*\}", text, re.S)
-    try:
-        data = json.loads(m.group(0)) if m else {}
-    except json.JSONDecodeError:
-        data = {}
-    return {"ok": bool(data.get("ok", True)), "hinweise": list(data.get("hinweise", []))}
+    data = json.loads(answer_text(msg))
+    return {"ok": bool(data.get("ok", True)), "hinweise": [str(h) for h in data.get("hinweise", [])]}

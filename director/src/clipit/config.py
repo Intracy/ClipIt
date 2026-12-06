@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
+from typing import Literal
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -198,6 +199,19 @@ class TranscribeCfg(BaseModel):
     voice_phrases: list[str] = Field(default_factory=lambda: ["clip das", "clip that"])
 
 
+# US-Dollar pro Million Tokens [Eingabe, Ausgabe], Stand Anthropic-Preisliste 11/2026.
+# Gilt, wenn unter [claude.prices] für ein Modell nichts eingetragen ist.
+DEFAULT_PRICES: dict[str, tuple[float, float]] = {
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-sonnet-5": (2.00, 10.00),
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-opus-5": (5.00, 25.00),
+    "claude-haiku-4-5": (1.00, 5.00),
+    "claude-sonnet-4-6": (3.00, 15.00),
+}
+
+
 class ClaudeCfg(BaseModel):
     model_live: str = "claude-haiku-5-5"
     model_final: str = "claude-sonnet-5-5"
@@ -207,8 +221,10 @@ class ClaudeCfg(BaseModel):
     min_score: int = 60
     daily_cost_limit_usd: float = 10.0
     vision_qa: bool = True
-    # Preise in US-Dollar pro Million Tokens [Eingabe, Ausgabe], laut anthropic.com/pricing eintragen.
-    # Leer = Tokens werden gezählt, Kosten bleiben 0 und das Tagesbudget greift nicht.
+    # Denktiefe (low/medium/high) und Obergrenze pro Antwort; das Nachdenken zählt mit.
+    effort: Literal["low", "medium", "high"] = "medium"
+    max_tokens: int = Field(16000, ge=2000, le=32000)
+    # Eigene Preise in US-Dollar pro Million Tokens [Eingabe, Ausgabe]; sonst gilt DEFAULT_PRICES.
     prices: dict[str, list[float]] = Field(default_factory=dict)
 
 

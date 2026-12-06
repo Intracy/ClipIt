@@ -11,6 +11,7 @@ interface SettingsData {
   config: Cfg;
   secrets: Record<string, SecretState>;
   mediamtx: { password_set: boolean; path: string };
+  default_prices?: Record<string, number[]>;
   files: { config: string; env: string };
 }
 
@@ -68,6 +69,7 @@ const SECTIONS: Section[] = [
       { k: 'claude.budget_per_stream', label: 'Automatische Clips pro Stream', type: 'number', min: 0, help: 'Stream Deck, Sprachbefehl und Zuschauer-Clips zählen nicht mit.' },
       { k: 'claude.min_score', label: 'Mindest-Score (0–100)', type: 'number', min: 0, max: 100 },
       { k: 'claude.daily_cost_limit_usd', label: 'Tageslimit (US-$)', type: 'number', step: 0.5, min: 0 },
+      { k: 'claude.effort', label: 'Denktiefe', type: 'select', options: [['low', 'gering – schnell, günstig'], ['medium', 'mittel (empfohlen)'], ['high', 'hoch – gründlicher, teurer']], help: 'Wie gründlich Claude vor der Auswahl nachdenkt.' },
       { k: 'claude.vision_qa', label: 'Sichtprüfung der fertigen Clips (3 Standbilder)', type: 'bool' },
     ],
   },
@@ -291,7 +293,7 @@ export function SettingsPage() {
         <div className="list">
           <span className="label">Preise in US-$ pro Million Tokens (für Kostenanzeige und Tageslimit)</span>
           {models.map((m: string) => {
-            const p: number[] = draft.claude.prices?.[m] ?? [0, 0];
+            const p: number[] = draft.claude.prices?.[m] ?? data.default_prices?.[m] ?? [0, 0];
             const upd = (i: number, val: number) => { const n = [...p]; n[i] = val; set('claude.prices', { ...(draft.claude.prices ?? {}), [m]: n }); };
             return (
               <div key={m} className="row" style={{ flexWrap: 'nowrap' }}>
@@ -301,7 +303,7 @@ export function SettingsPage() {
               </div>
             );
           })}
-          <span className="hint">Aktuelle Preise: platform.claude.com → Pricing (z. B. Haiku 5.5: 0,10 / 0,50 · Sonnet 5.5: 2 / 10).</span>
+          <span className="hint">Vorbelegt mit der Anthropic-Preisliste (Stand 11/2026). Nur ändern, wenn sich die Preise ändern: platform.claude.com → Pricing.</span>
         </div>
       );
     }
