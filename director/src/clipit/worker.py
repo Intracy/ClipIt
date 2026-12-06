@@ -77,7 +77,7 @@ class Director:
 
     def video_roles(self) -> list[str]:
         """Spuren mit Bild (für Layouts wählbar): Facecam, Game und zusätzliche Video-ISOs."""
-        return [r for r in self.tracks if r != "guests" and not self.cfg.tracks.audio_only(r)]
+        return [r for r in self.tracks if not self.cfg.tracks.audio_only(r)]
 
     def tx_roles(self) -> list[tuple[str, str]]:
         """Spuren fürs Transkript mit Sprechername: alle ISOs (fest und zusätzlich) mit „transkribieren“."""
@@ -107,7 +107,7 @@ class Director:
         for role, path in self.tracks.items():
             segs = [dict(s) for s in self.db.segments(path, span.start - 15, span.end + 15)]
             if segs:
-                video = role != "guests" and not self.cfg.tracks.audio_only(role)
+                video = not self.cfg.tracks.audio_only(role)
                 out[role] = TrackSource(segs, offsets.get(role, 0.0), video=video)
         return out
 

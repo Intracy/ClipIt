@@ -198,7 +198,7 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
         elif iso.get("obs_source") in inputs:
             # Feste ISOs: Quelle nur hineinlegen, wenn es sie in OBS gibt – keine Platzhalter und keine
             # Änderung an ihren Audiospuren (die Zuordnung 2/3/4 hat der Streamer in OBS selbst eingerichtet).
-            put(iso["obs_source"], iso["role"] != "guests")
+            put(iso["obs_source"], not audio_only)
         if SYNC in inputs:
             put(SYNC, True)
         # Bisheriges Routing übernehmen: was auf der Audiospur dieser ISO lag, gehört jetzt in die Szene
@@ -245,7 +245,7 @@ async def plan(obs: ObsClient, isos: list[dict], mac_ip: str, password: str) -> 
             if audio_only and cur.get("resolution") != AUDIO_ONLY_VIDEO["resolution"]:
                 conn |= AUDIO_ONLY_VIDEO
                 what.append("nur Ton (Mini-Bild, 150 kbit/s)")
-            elif not audio_only and iso["role"] != "guests" and cur.get("resolution") == AUDIO_ONLY_VIDEO["resolution"]:
+            elif not audio_only and cur.get("resolution") == AUDIO_ONLY_VIDEO["resolution"]:
                 conn |= FULL_VIDEO
                 what.append("wieder mit Bild (1080p)")
             if what:

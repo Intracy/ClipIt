@@ -242,8 +242,7 @@ def scene_collection(mac: str = "192.168.1.50", password: str = "BITTE-AENDERN",
             _item(2, "Gäste-Bild", W * 0.25, H * 0.42, W * 0.5, H * 0.16),
             _item(3, "Discord", 0, 0, 0, 0),
             _item(4, "ClipIt Sync", 0, 0, W, H),
-        ], filters=[source_record("ClipIt → guests", path="guests", track=4, bitrate=500, resolution="640x360",
-                                  divisor=6, audio_kbps=128, preset="p1", low_latency=True, **rec)]),
+        ], filters=[core_rec("ClipIt → guests", "guests", 4, 6000, "1280x720")]),
     ]
     for e in extra:
         if e["audio_only"]:

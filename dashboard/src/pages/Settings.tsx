@@ -427,7 +427,7 @@ const CORE_ISOS: [string, string, number, string][] = [
 const CORE_FALLBACK: Record<string, CoreIso> = {
   facecam: { name: 'Facecam', obs_source: 'Kamera', transcribe: true, speaker: 'Tobias', mix: true, volume: 1, audio_only: false },
   game: { name: 'Game', obs_source: 'Spiel', transcribe: false, speaker: 'Game', mix: true, volume: 1, audio_only: false },
-  guests: { name: 'Gäste (Discord)', obs_source: 'Discord', transcribe: true, speaker: 'Gäste', mix: true, volume: 1, audio_only: false },
+  guests: { name: 'Gäste (Discord)', obs_source: 'Discord', transcribe: true, speaker: 'Gäste', mix: true, volume: 1, audio_only: true },
 };
 const slug = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss')
   .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
@@ -473,8 +473,8 @@ function IsoCard({ draft, set }: { draft: Cfg; set: (k: string, v: unknown) => v
                 <label className="field"><span>Lautstärke im Clip ({Math.round(vol * 100)} %)</span>
                   <input type="range" min={0} max={game ? 1 : 2} step={0.05} value={vol}
                     onChange={(ev) => (game ? set('render.game_volume', Number(ev.target.value)) : up('volume', Number(ev.target.value)))} /></label>
-                {cid !== 'guests' && <label className="switch" title="Bild wird nicht genutzt: keine Layouts mit dieser Spur, Source Record sendet nur ein Mini-Bild">
-                  <input type="checkbox" checked={c.audio_only} onChange={(ev) => up('audio_only', ev.target.checked)} />Nur Ton (Audio-ISO)</label>}
+                <label className="switch" title="Bild wird nicht genutzt: keine Layouts mit dieser Spur, Source Record sendet nur ein Mini-Bild">
+                  <input type="checkbox" checked={c.audio_only} onChange={(ev) => up('audio_only', ev.target.checked)} />Nur Ton (Audio-ISO)</label>
                 <label className="switch"><input type="checkbox" checked={c.mix} onChange={(ev) => up('mix', ev.target.checked)} />Ton in Clips mischen</label>
                 <label className="switch"><input type="checkbox" checked={c.transcribe} onChange={(ev) => up('transcribe', ev.target.checked)} />Live transkribieren</label>
                 {c.transcribe && <label className="field"><span>Sprechername im Transkript{cid === 'facecam' ? ' (Hauptsprecher)' : ''}</span>

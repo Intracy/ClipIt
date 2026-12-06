@@ -50,7 +50,7 @@ class CoreIso(BaseModel):
 CORE_DEFAULTS = {
     "facecam": {"name": "Facecam", "obs_source": "Kamera", "transcribe": True, "speaker": "Tobias"},
     "game": {"name": "Game", "obs_source": "Spiel", "transcribe": False, "speaker": "Game"},
-    "guests": {"name": "Gäste (Discord)", "obs_source": "Discord", "transcribe": True, "speaker": "Gäste"},
+    "guests": {"name": "Gäste (Discord)", "obs_source": "Discord", "transcribe": True, "speaker": "Gäste", "audio_only": True},
 }
 
 

@@ -137,3 +137,14 @@ def test_worker_tx_roles_follow_core():
     cfg = SimpleNamespace(tracks=Tracks(core={"game": {"transcribe": True}, "guests": {"transcribe": False}},
                                         extra=[{"id": "mic2", "transcribe": True, "speaker": "Anna"}]))
     assert Director.tx_roles(SimpleNamespace(cfg=cfg)) == [("facecam", "Tobias"), ("game", "Game"), ("mic2", "Anna")]
+
+
+def test_guests_audio_only_is_switchable(cfg):
+    from clipit.config import Tracks
+    from clipit.worker import Director
+
+    assert Tracks().core["guests"].audio_only is True          # Standard: Discord liefert nur Ton
+    d = Director(cfg)
+    assert "guests" not in d.video_roles()
+    cfg.tracks.core["guests"].audio_only = False                # z. B. Gäste-Kameras als Bild
+    assert "guests" in d.video_roles()
