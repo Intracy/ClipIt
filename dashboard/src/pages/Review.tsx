@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, clipThumb, clipVideo, dur, fmtDur, SOURCE_LABEL, STATUS_LABEL, type Clip, type Status } from '../api';
+import { api, scoreStyle, clipThumb, clipVideo, dur, fmtDur, SOURCE_LABEL, STATUS_LABEL, type Clip, type Status } from '../api';
 import { TopBar } from '../App';
 import { go, useAsync, useLive, useSnack } from '../store';
 
@@ -20,7 +20,9 @@ export function ClipCard({ c, onOpen }: { c: Clip; onOpen: () => void }) {
       <div className="thumb">
         {c.thumbnail ? <img src={clipThumb(c)} alt="" loading="lazy" /> : c.status === 'failed'
           ? <span className="ms" style={{ fontSize: 40, color: 'var(--error)' }}>error</span> : <div className="spinner" />}
-        <span className={`tag pos-tl score${c.score < 60 ? ' low' : ''}`}>{c.source === 'auto' || c.source === 'final' ? c.score : '★'}</span>
+        {c.source === 'auto' || c.source === 'final'
+          ? <span className="tag pos-tl" style={scoreStyle(c.score)}>{c.score}</span>
+          : <span className="tag pos-tl score">★</span>}
         <span className="tag pos-tr"><span className="ms" style={{ fontSize: 14 }}>{src.icon}</span></span>
         <span className="tag pos-br">{fmtDur(dur(c))}</span>
         {warn > 0 && <span className="tag pos-bl" style={{ color: 'var(--warn)' }}><span className="ms" style={{ fontSize: 14 }}>warning</span>{warn}</span>}

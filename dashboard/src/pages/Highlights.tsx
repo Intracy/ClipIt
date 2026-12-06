@@ -1,6 +1,6 @@
 // Highlights: alle Momente, die Claude im Transkript gefunden hat – auch die, aus denen (noch) kein Clip wurde.
 import { useEffect, useMemo, useState } from 'react';
-import { api, fmtDur, momentFrame, SOURCE_LABEL, type Moment } from '../api';
+import { api, fmtDur, momentFrame, scoreStyle, SOURCE_LABEL, type Moment } from '../api';
 import { TopBar } from '../App';
 import { go, useAsync, useLive, useSnack } from '../store';
 
@@ -93,7 +93,7 @@ function MomentCard({ m, busy, onClip }: { m: Moment; busy: boolean; onClip: () 
       <div className="hl-shot">
         {imgOk ? <img src={momentFrame(m)} alt={`Standbild: ${m.title}`} loading="lazy" onError={() => setImgOk(false)} />
           : <span className="ms" style={{ fontSize: 36 }} title="Kein Bildmaterial (archiviert oder gelöscht)">hide_image</span>}
-        <span className={`tag score pos-tl${m.score < 60 ? ' low' : ''}`}>{m.score}</span>
+        <span className="tag pos-tl" style={scoreStyle(m.score)} title={`Score ${m.score} – ab 60 wird automatisch ein Clip`}>{m.score}</span>
         <span className="tag pos-br">{fmtDur(m.duration)}</span>
       </div>
       <div className="hl-body">

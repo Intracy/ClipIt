@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 // Typen und Zugriffe auf die ClipIt-API (director/src/clipit/api/app.py)
 
 export type Status = 'pending' | 'rendering' | 'ready' | 'failed' | 'approved' | 'rejected' | 'published';
@@ -163,6 +164,25 @@ export interface MomentsData {
   streams: { id: string; game: string; started: number; count: number }[];
   moments: Moment[];
 }
+/** Farbe der Score-Anzeige: grau bei schwachen Momenten, je näher an der Clip-Schwelle desto
+ *  wärmer, heller und leuchtender; ab der Schwelle grün mit vollem Leuchten. */
+export function scoreStyle(score: number, threshold = 60): CSSProperties {
+  if (score >= threshold) {
+    return { background: 'hsla(140, 85%, 45%, 0.9)', borderColor: 'hsl(140, 90%, 65%)', color: '#04140a',
+      fontWeight: 700, boxShadow: '0 0 14px hsla(140, 90%, 55%, 0.75)' };
+  }
+  const t = Math.min(1, Math.max(0, (score - 20) / (threshold - 20)));   // 0 bei ≤ 20, 1 kurz vor der Schwelle
+  const e = t * t;                                                        // die letzten Punkte zählen am meisten
+  const hue = 20 + 28 * t;                                                // Grau (entsättigt) → Orange → Gold
+  return {
+    background: `hsla(${hue}, ${5 + 90 * e}%, ${18 + 32 * e}%, ${0.8 + 0.15 * e})`,
+    borderColor: `hsl(${hue}, ${8 + 92 * e}%, ${35 + 30 * e}%)`,
+    color: e > 0.45 ? '#1a1000' : `hsl(${hue}, ${10 + 80 * t}%, ${72 + 13 * t}%)`,
+    fontWeight: t > 0.6 ? 700 : 500,
+    boxShadow: e > 0.05 ? `0 0 ${Math.round(14 * e)}px hsla(${hue}, 95%, 55%, ${0.7 * e})` : 'none',
+  };
+}
+
 export const momentFrame = (m: Moment) => `/media/moment/${m.id}.jpg`;
 
 export const clipVideo = (c: Clip) => `/media/clip/${c.id}?v=${c.version}`;
