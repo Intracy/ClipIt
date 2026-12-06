@@ -258,3 +258,21 @@ a.btn { text-decoration: none; }
 /* Gefährliche Aktion (z. B. Aufnahmen löschen) */
 .btn.danger { background: var(--error); color: var(--on-error, #fff); }
 .btn.danger:disabled { opacity: .4; }
+
+/* Highlights-Seite */
+.hl-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(720px, 1fr)); gap: 16px; }
+@media (max-width: 800px) { .hl-list { grid-template-columns: 1fr; } }
+.card.hl { display: flex; flex-direction: row; gap: 16px; padding: 16px; align-items: flex-start; }
+.hl-shot { position: relative; flex: 0 0 280px; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; color: var(--on-surface-variant); }
+.hl-shot img { width: 100%; height: 100%; object-fit: cover; }
+.hl-shot .tag { position: absolute; background: rgba(7, 6, 11, 0.8); }
+.hl-shot .pos-tl { top: 8px; left: 8px; } .hl-shot .pos-br { bottom: 8px; right: 8px; }
+.hl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.hl-title { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; }
+.hl-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--on-surface-variant); margin-top: 4px; }
+.hl-reason { margin: 0; font-size: 13px; color: var(--on-surface-variant); }
+.hl-tx { background: var(--surface-high); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+.hl-tx p { margin: 0 0 4px; }
+.hl-tx .btn { margin-top: 4px; padding-left: 0; }
+@media (max-width: 800px) { .card.hl { flex-direction: column; } .hl-shot { flex-basis: auto; width: 100%; } }

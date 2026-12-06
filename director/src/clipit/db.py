@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, t REAL, level TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS costs (t REAL, model TEXT, input_tokens INTEGER, output_tokens INTEGER, usd REAL);
+CREATE TABLE IF NOT EXISTS moments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, stream_id TEXT, created REAL, source TEXT, start REAL, "end" REAL,
+  score INTEGER, status TEXT, clip_id TEXT, data TEXT
+);
+CREATE INDEX IF NOT EXISTS moments_stream ON moments(stream_id, start);
 CREATE TABLE IF NOT EXISTS offsets (stream_id TEXT, track TEXT, offset_s REAL, PRIMARY KEY(stream_id, track));
 """
 
@@ -58,6 +63,30 @@ class DB:
             c.commit()
         finally:
             c.close()
+
+    # ---------- Momente (alle Kandidaten von Claude, auch die ohne Clip) ----------
+    def add_moment(self, sid: str, c, status: str, clip_id: str | None = None) -> int:
+        with self.conn() as cn:
+            cur = cn.execute('INSERT INTO moments(stream_id, created, source, start, "end", score, status, clip_id, data) '
+                             "VALUES (?,?,?,?,?,?,?,?,?)",
+                             (sid, time.time(), c.source.value, c.start, c.end, c.score, status, clip_id, c.model_dump_json()))
+            return cur.lastrowid
+
+    def moments(self, sid: str) -> list[sqlite3.Row]:
+        with self.conn() as cn:
+            return cn.execute("SELECT * FROM moments WHERE stream_id=? ORDER BY start", (sid,)).fetchall()
+
+    def moment(self, mid: int) -> sqlite3.Row | None:
+        with self.conn() as cn:
+            return cn.execute("SELECT * FROM moments WHERE id=?", (mid,)).fetchone()
+
+    def set_moment_clip(self, mid: int, clip_id: str) -> None:
+        with self.conn() as cn:
+            cn.execute("UPDATE moments SET status='clip', clip_id=? WHERE id=?", (clip_id, mid))
+
+    def moment_counts(self) -> dict[str, int]:
+        with self.conn() as cn:
+            return {r[0]: r[1] for r in cn.execute("SELECT stream_id, COUNT(*) FROM moments GROUP BY stream_id")}
 
     # ---------- Streams ----------
     def stream_for(self, t: float, gap_s: float) -> str:

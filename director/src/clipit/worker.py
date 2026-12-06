@@ -329,7 +329,9 @@ class Director:
             c.source = source
             if extra_reason:
                 c.reason = f"{extra_reason}· {c.reason}"
-            await self.create_clip(sid, c)
+            r = await self.create_clip(sid, c)
+            self.db.add_moment(sid, c, "clip", r.id)
+            await self.emit("moments", stream_id=sid)
 
     async def handle_chat_moment(self, sid: str, m: Signal) -> None:
         """Chat-Ausbruch: Claude sucht die Ursache. Kein Clip, wenn der Moment nicht trägt."""
@@ -347,15 +349,17 @@ class Director:
             await self.log(f"Chat-Moment nicht ausgewertet: {e}", "warn")
             return
         existing = self.db.clips(stream_id=sid)
-        cands = dedupe(cands[:1], existing)
+        found = cands[:1]
+        for c in found:
+            c.reason = f"Chat: {m.note[:120]} · {c.reason}"
+        unique = dedupe(found, existing)
         auto_count = sum(1 for r in existing if r.source not in MANUAL)
         # Chat-Ausbrüche dürfen etwas unter dem Mindest-Score liegen: der Chat hat schon „abgestimmt“.
-        cands = apply_budget(cands, auto_count, self.cfg.claude.budget_per_stream + 3, self.cfg.claude.min_score - 10)
-        if not cands:
+        min_score = self.cfg.claude.min_score - 10
+        kept = apply_budget(unique, auto_count, self.cfg.claude.budget_per_stream + 3, min_score)
+        if not kept:
             await self.log("Chat-Ausbruch geprüft: kein eigener Clip (doppelt, zu schwach oder Budget voll)")
-        for c in cands:
-            c.reason = f"Chat: {m.note[:120]} · {c.reason}"
-            await self.create_clip(sid, c)
+        await self.keep_moments(sid, found, unique, kept, min_score)
 
     async def twitch_loop(self) -> None:
         from .signals.twitch import Twitch
@@ -493,13 +497,41 @@ class Director:
         task = template.format(n=n, existing=ex_txt)
         cands = await asyncio.to_thread(self.selector.candidates, task, words, self.db.signals(sid, start, end),
                                         st["started"], source, model, self.db.feedback_examples(), st["game"])
-        cands = dedupe(cands, existing)
+        found = cands
+        unique = dedupe(found, existing)
         auto_count = sum(1 for r in existing if r.source not in MANUAL)
         budget = self.cfg.claude.budget_per_stream + (self.cfg.claude.budget_per_stream // 2 if source == Source.final else 0)
-        cands = apply_budget(cands, auto_count, budget, self.cfg.claude.min_score)
-        for c in cands:
-            await self.create_clip(sid, c)
-        return len(cands)
+        kept = apply_budget(unique, auto_count, budget, self.cfg.claude.min_score)
+        await self.keep_moments(sid, found, unique, kept, self.cfg.claude.min_score)
+        return len(kept)
+
+    async def keep_moments(self, sid: str, found: list[Candidate], unique: list[Candidate],
+                           kept: list[Candidate], min_score: int) -> None:
+        """Alle Vorschläge von Claude für die Highlights-Seite merken; die behaltenen werden Clips."""
+        u, k = {id(c) for c in unique}, {id(c) for c in kept}
+        for c in found:
+            if id(c) in k:
+                r = await self.create_clip(sid, c)
+                self.db.add_moment(sid, c, "clip", r.id)
+            else:
+                status = "duplicate" if id(c) not in u else "weak" if c.score < min_score else "budget"
+                self.db.add_moment(sid, c, status)
+        if found:
+            await self.emit("moments", stream_id=sid)
+
+    async def clip_from_moment(self, mid: int) -> Recipe:
+        """Button „Clip erstellen“ auf der Highlights-Seite. Zählt als manueller Clip (nicht im Budget)."""
+        row = self.db.moment(mid)
+        if not row:
+            raise KeyError(mid)
+        if row["clip_id"] and self.db.clip(row["clip_id"]):
+            return self.db.clip(row["clip_id"])
+        c = Candidate.model_validate_json(row["data"])
+        c.source = Source.manual
+        r = await self.create_clip(row["stream_id"], c)
+        self.db.set_moment_clip(mid, r.id)
+        await self.emit("moments", stream_id=row["stream_id"])
+        return r
 
     # ------------------------------------------------------------------ Rezept und Render
     def captions_for(self, sid: str, span: Range) -> list[CaptionWord]:

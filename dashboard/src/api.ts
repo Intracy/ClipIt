@@ -146,7 +146,24 @@ export const api = {
   finalPass: (id: string) => post<{ ok: boolean }>(`/api/streams/${id}/final`),
   endStream: (id: string) => post<{ ok: boolean }>(`/api/streams/${id}/end`),
   config: () => req<Record<string, unknown>>('/api/config'),
+  moments: (stream = '') => req<MomentsData>(`/api/moments${stream ? `?stream=${encodeURIComponent(stream)}` : ''}`),
+  momentClip: (id: number) => post<Clip>(`/api/moments/${id}/clip`),
 };
+
+export type MomentStatus = 'clip' | 'weak' | 'duplicate' | 'budget';
+export interface Moment {
+  id: number; stream_id: string; created: number; source: Clip['source'];
+  start: number; end: number; offset: number; duration: number;
+  score: number; title: string; hook_text: string; reason: string; layout: string; cold_open: boolean;
+  status: MomentStatus; status_label: string; clip_id: string | null;
+  transcript: { t: string; speaker: string; text: string }[];
+}
+export interface MomentsData {
+  stream: string; live: boolean;
+  streams: { id: string; game: string; started: number; count: number }[];
+  moments: Moment[];
+}
+export const momentFrame = (m: Moment) => `/media/moment/${m.id}.jpg`;
 
 export const clipVideo = (c: Clip) => `/media/clip/${c.id}?v=${c.version}`;
 export const clipThumb = (c: Clip) => `/media/thumb/${c.id}?v=${c.version}`;

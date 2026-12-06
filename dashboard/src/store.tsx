@@ -9,9 +9,10 @@ interface Live {
   words: Word[];
   clipVersion: number; // zählt hoch, wenn sich ein Clip ändert
   lastClip: Clip | null;
+  momentsVersion: number; // zählt hoch, wenn Claude neue Momente gefunden hat
 }
 
-const LiveCtx = createContext<Live>({ status: null, connected: false, events: [], words: [], clipVersion: 0, lastClip: null });
+const LiveCtx = createContext<Live>({ status: null, connected: false, events: [], words: [], clipVersion: 0, lastClip: null, momentsVersion: 0 });
 export const useLive = () => useContext(LiveCtx);
 
 // Pegel kommen 10× pro Sekunde – eigener Kontext, damit nicht die ganze Seite mitrendert
@@ -19,7 +20,7 @@ const LevelsCtx = createContext<Record<string, LevelState>>({});
 export const useLevels = () => useContext(LevelsCtx);
 
 export function LiveProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<Live>({ status: null, connected: false, events: [], words: [], clipVersion: 0, lastClip: null });
+  const [state, setState] = useState<Live>({ status: null, connected: false, events: [], words: [], clipVersion: 0, lastClip: null, momentsVersion: 0 });
   const [levels, setLevels] = useState<Record<string, LevelState>>({});
   const retry = useRef(0);
 
@@ -45,6 +46,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
             case 'event': return { ...s, events: [msg, ...s.events].slice(0, 100) };
             case 'words': return { ...s, words: [...s.words, ...msg.words].slice(-80) };
             case 'clip': return { ...s, clipVersion: s.clipVersion + 1, lastClip: msg.clip };
+            case 'moments': return { ...s, momentsVersion: s.momentsVersion + 1 };
             default: return s;
           }
         });

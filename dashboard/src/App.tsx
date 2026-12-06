@@ -6,11 +6,13 @@ import { ReviewPage } from './pages/Review';
 import { FeedPage } from './pages/Feed';
 import { EditorPage } from './pages/Editor';
 import { ArchivePage } from './pages/Archive';
+import { HighlightsPage } from './pages/Highlights';
 import { SettingsPage } from './pages/Settings';
 
 const NAV = [
   { path: '', label: 'Live', icon: 'sensors' },
   { path: 'review', label: 'Review', icon: 'video_library' },
+  { path: 'highlights', label: 'Highlights', icon: 'auto_awesome' },
   { path: 'feed', label: 'Feed', icon: 'swipe_vertical' },
   { path: 'archiv', label: 'Archiv', icon: 'inventory_2' },
   { path: 'einstellungen', label: 'Setup', icon: 'tune' },
@@ -43,6 +45,7 @@ function Shell() {
     case 'review': content = <ReviewPage />; break;
     case 'feed': content = <FeedPage />; break;
     case 'edit': content = <EditorPage id={args[0]} />; break;
+    case 'highlights': content = <HighlightsPage />; break;
     case 'archiv': content = <ArchivePage />; break;
     case 'einstellungen': content = <SettingsPage />; break;
     default: content = <LivePage />;

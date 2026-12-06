@@ -304,6 +304,79 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
             raise HTTPException(404)
         return FileResponse(r.thumbnail, media_type="image/jpeg")
 
+    # -------------------------------------------------------------- Highlights (alle gefundenen Momente)
+    MOMENT_STATUS = {"clip": "Clip erstellt", "weak": "Unter Mindest-Score", "duplicate": "Überschneidet sich mit einem Clip",
+                     "budget": "Clip-Limit des Streams erreicht"}
+
+    def moment_dict(row, started: float) -> dict:
+        from ..highlights import prompts
+        from ..models import Candidate
+
+        c = Candidate.model_validate_json(row["data"])
+        words = d.db.words(row["stream_id"], c.start, c.end)
+        lines = []
+        for line in prompts.transcript_lines(words, started).splitlines():
+            stamp, _, rest = line.partition("] ")
+            speaker, _, text = rest.partition(": ")
+            lines.append({"t": stamp.lstrip("["), "speaker": speaker, "text": text})
+        return {"id": row["id"], "stream_id": row["stream_id"], "created": row["created"], "source": row["source"],
+                "start": c.start, "end": c.end, "offset": c.start - started, "duration": c.end - c.start,
+                "score": c.score, "title": c.title, "hook_text": c.hook_text, "reason": c.reason,
+                "layout": c.layout.value, "cold_open": c.cold_open, "status": row["status"],
+                "status_label": MOMENT_STATUS.get(row["status"], row["status"]),
+                "clip_id": row["clip_id"], "transcript": lines}
+
+    @app.get("/api/moments")
+    async def moments(stream: str = ""):
+        rows = d.db.streams()
+        counts = d.db.moment_counts()
+        if not stream:
+            cur = d.db.current_stream()
+            stream = cur["id"] if cur else next((r["id"] for r in rows if counts.get(r["id"])), rows[0]["id"] if rows else "")
+        st = d.db.get_stream(stream) if stream else None
+        items = [moment_dict(m, st["started"]) for m in d.db.moments(stream)] if st else []
+        return {"stream": stream, "live": bool(st and st["ended"] is None),
+                "streams": [{"id": r["id"], "game": r["game"], "started": r["started"], "count": counts.get(r["id"], 0)}
+                            for r in rows if counts.get(r["id"]) or r["id"] == stream],
+                "moments": items}
+
+    @app.post("/api/moments/{mid}/clip")
+    async def moment_clip(mid: int):
+        try:
+            return (await d.clip_from_moment(mid)).model_dump()
+        except KeyError:
+            raise HTTPException(404, "Moment unbekannt")
+
+    @app.get("/media/moment/{mid}.jpg")
+    async def moment_frame(mid: int):
+        """Standbild aus der Aufnahme: Mitte des Moments, Game bei Split-Layout, sonst Facecam."""
+        from ..ingest.segments import cut_for
+        from ..models import Candidate
+
+        row = d.db.moment(mid)
+        if not row:
+            raise HTTPException(404)
+        c = Candidate.model_validate_json(row["data"])
+        out = d.work / row["stream_id"] / "moments" / f"{mid}.jpg"
+        if not out.exists():
+            at = c.start + min(c.end - c.start, 60) / 2
+            rng = Range(start=at - 1, end=at + 1)
+            srcs = {k: v for k, v in d.sources(row["stream_id"], rng).items() if v.video}
+            role = "game" if c.layout.value == "split" and "game" in srcs else "facecam" if "facecam" in srcs else next(iter(srcs), None)
+            if not role:
+                raise HTTPException(404, "Kein Bildmaterial (archiviert?)")
+            src = srcs[role]
+            cut = cut_for(src.covering(rng), rng.start, rng.end, out.parent, f"frame_{mid}", src.offset)
+            if not cut:
+                raise HTTPException(404, "Kein Bildmaterial")
+            try:
+                await asyncio.to_thread(media.run, [media.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0",
+                                                    "-ss", f"{cut.offset + 1:.3f}", "-i", str(cut.concat), "-frames:v", "1",
+                                                    "-vf", "scale=640:-2", "-q:v", "4", str(out)], 60)
+            except media.MediaError as e:
+                raise HTTPException(404, f"Standbild nicht möglich: {e}")
+        return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
     # -------------------------------------------------------------- Streams und Archiv
     @app.get("/api/streams")
     async def streams():
