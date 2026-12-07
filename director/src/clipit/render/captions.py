@@ -6,7 +6,11 @@ und springt kurz an. Gäste bekommen eine eigene Farbe. Farben aus dem ueLights-
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 from ..models import CaptionWord, Range
 
@@ -14,6 +18,33 @@ ACCENT = "#b794ff"         # Violett, aktives Wort (Streamer)
 GUEST_ACCENTS = ["#3de0e8", "#ffd166", "#7cf29c"]  # Cyan, Gelb, Grün für Gäste
 TEXT = "#ffffff"
 OUTLINE = "#07060b"
+
+FONTS_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+BUNDLED_FONTS = ["Space Grotesk"]   # liegt in assets/fonts, funktioniert immer
+# Gut lesbare, kräftige Schriften, die macOS mitbringt. Angeboten wird nur, was fontconfig (libass) findet.
+SYSTEM_FONTS = ["Arial Black", "Impact", "Montserrat", "Avenir Next Condensed", "Avenir Next", "Futura",
+                "DIN Condensed", "DIN Alternate", "Helvetica Neue", "Arial Rounded MT Bold", "Gill Sans",
+                "Trebuchet MS", "Verdana", "Rockwell", "Copperplate", "Marker Felt", "Chalkboard SE"]
+
+
+def _usable(family: str) -> bool:
+    """Ist die Schrift installiert und in fetter, aufrechter Form vorhanden? (Sonst nimmt libass z. B. bei
+    „Montserrat“ die einzig installierte dünne Kursive.)"""
+    try:
+        out = subprocess.run(["fc-match", "-f", "%{family}|%{slant}", f"{family}:bold"],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    fams, _, slant = out.partition("|")
+    return family in [f.strip() for f in fams.split(",")] and slant.strip() in ("", "0")
+
+
+@lru_cache(maxsize=1)
+def available_fonts() -> list[str]:
+    """Schriften für die Untertitel: mitgelieferte zuerst, dann brauchbare aus SYSTEM_FONTS."""
+    if not shutil.which("fc-match"):
+        return list(BUNDLED_FONTS)
+    return BUNDLED_FONTS + [f for f in SYSTEM_FONTS if _usable(f)]
 
 
 def ass_color(hex_: str, alpha: int = 0) -> str:
@@ -91,7 +122,8 @@ def group(words: list[Placed], max_words: int = 3, max_chars: int = 18, gap: flo
 
 
 def build_ass(words: list[CaptionWord], ranges: list[Range], width: int, height: int, y: int,
-              font: str = "Space Grotesk", size: int = 72, hook_text: str = "", hook_seconds: float = 2.5,
+              font: str = "Space Grotesk", size: int = 72, max_chars: int = 18, hook_text: str = "",
+              hook_seconds: float = 2.5,
               speaker_colors: bool = True, main_speaker: str = "Tobias") -> str:
     guests: dict[str, str] = {}
 
@@ -122,7 +154,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         lines.append(f"Dialogue: 2,{ass_time(0)},{ass_time(hook_seconds)},Hook,,0,0,0,,"
                      f"{{\\fad(120,200)}}{_escape(hook_text.upper())}")
     x = width // 2
-    groups = group(place(words, ranges))
+    groups = group(place(words, ranges), max_chars=max_chars)
     for gi, g in enumerate(groups):
         # Nie zwei Untertitel gleichzeitig: alle stehen an derselben Stelle und lägen sonst übereinander.
         nxt = groups[gi + 1][0].t0 if gi + 1 < len(groups) else float("inf")

@@ -20,6 +20,9 @@ export function EditorPage({ id }: { id?: string }) {
   const [hook, setHook] = useState('');
   const [captionsOn, setCaptionsOn] = useState(true);
   const [edits, setEdits] = useState<Record<number, string>>({});
+  const [font, setFont] = useState('');               // leer = Vorgabe aus den Einstellungen
+  const [maxChars, setMaxChars] = useState<number | null>(null);
+  const [style, setStyle] = useState<{ fonts: string[]; font: string; max_chars: number } | null>(null);
   const [now, setNow] = useState(0);
   const [busy, setBusy] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -28,8 +31,9 @@ export function EditorPage({ id }: { id?: string }) {
     if (!id) return;
     api.clip(id).then((c) => {
       setClip(c); setMain(c.main); setCold(c.cold_open); setLayout(c.layout); setSlots(c.panel_tracks ?? {}); setTitle(c.title); setHook(c.hook_text);
-      setCaptionsOn(c.captions_enabled);
+      setCaptionsOn(c.captions_enabled); setFont(c.caption_font ?? ''); setMaxChars(c.caption_max_chars ?? null); setEdits({});
     }).catch((e) => snack((e as Error).message, true));
+    api.captionStyle().then(setStyle).catch(() => undefined);
     api.context(id).then(setCtx).catch(() => undefined);
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -62,23 +66,38 @@ export function EditorPage({ id }: { id?: string }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // Wörter, auf die sich die Korrekturen (edits) beziehen: das Transkript rund um den Clip oder, falls das
+  // nicht geladen werden kann, die gespeicherten Untertitel des Clips.
+  const base: CaptionWord[] = useMemo(() => (ctx ? ctx.words : clip?.captions ?? []), [ctx, clip]);
   const captions: CaptionWord[] = useMemo(() => {
-    if (!ctx || !main) return [];
+    if (!main) return [];
     const spans = [main, ...(cold ? [cold] : [])];
-    return ctx.words
+    return base
       .map((w, i) => ({ ...w, text: edits[i] ?? w.text }))
-      .filter((w) => w.text.trim() && spans.some((s) => w.t1 > s.start && w.t0 < s.end))
+      .filter((w) => w.text.trim() && (!ctx || spans.some((s) => w.t1 > s.start && w.t0 < s.end)))
       .map(({ t0, t1, text, speaker }) => ({ t0, t1, text, speaker }));
-  }, [ctx, main, cold, edits]);
+  }, [base, ctx, main, cold, edits]);
+
+  const effChars = maxChars ?? style?.max_chars ?? 18;
+  const effFont = font || style?.font || 'Space Grotesk';
+  const lines = useMemo(() => (main ? captionLines(base, edits, cold ? [cold, main] : [main], effChars) : []),
+    [base, edits, main, cold, effChars]);
+  const editLine = (idx: number[], value: string) => {
+    const tokens = value.split(/\s+/).filter(Boolean);
+    const next = { ...edits };
+    idx.forEach((wi, k) => { next[wi] = k < idx.length - 1 ? (tokens[k] ?? '') : tokens.slice(k).join(' '); });
+    setEdits(next);
+  };
 
   const save = async () => {
     if (!clip || !main) return;
     setBusy(true);
     try {
-      const changes: Partial<Clip> = { main, cold_open: cold, layout, panel_tracks: slots, title, hook_text: hook, captions_enabled: captionsOn };
+      const changes: Partial<Clip> = { main, cold_open: cold, layout, panel_tracks: slots, title, hook_text: hook, captions_enabled: captionsOn,
+        caption_font: font || null, caption_max_chars: maxChars };
       if (Object.keys(edits).length || ctx) changes.captions = captions;
       const c = await api.update(clip.id, changes);
-      setClip(c); snack('Gespeichert – wird neu gerendert');
+      setClip(c); setEdits({}); snack('Gespeichert – wird neu gerendert');
     } catch (e) { snack((e as Error).message, true); }
     finally { setBusy(false); }
   };
@@ -138,7 +157,41 @@ export function EditorPage({ id }: { id?: string }) {
                 dirty={layout !== clip.layout || JSON.stringify(slotOf(slots)) !== JSON.stringify(slotOf(clip.panel_tracks ?? {}))} />
               <label className="field"><span>Titel</span><input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} /></label>
               <label className="field"><span>Hook-Einblendung (erste 2,5 s)</span><input value={hook} maxLength={60} onChange={(e) => setHook(e.target.value)} /></label>
-              <label className="switch"><input type="checkbox" checked={captionsOn} onChange={(e) => setCaptionsOn(e.target.checked)} />Untertitel einblenden</label>
+            </section>
+
+            <section className="card">
+              <div className="row">
+                <span className="label grow">Untertitel</span>
+                <label className="switch"><input type="checkbox" checked={captionsOn} onChange={(e) => setCaptionsOn(e.target.checked)} />einblenden</label>
+              </div>
+              <div className="row" style={{ alignItems: 'flex-start' }}>
+                <label className="field grow"><span>Schrift</span>
+                  <select value={font} onChange={(e) => setFont(e.target.value)}>
+                    <option value="">Vorgabe ({style?.font ?? 'Space Grotesk'})</option>
+                    {(style?.fonts ?? []).map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
+                    {font && !(style?.fonts ?? []).includes(font) && <option value={font}>{font}</option>}
+                  </select></label>
+                <label className="field" style={{ width: 200 }}><span>Max. Zeichen pro Einblendung</span>
+                  <input type="number" min={6} max={40} placeholder={`Vorgabe ${style?.max_chars ?? 18}`} value={maxChars ?? ''}
+                    onChange={(e) => setMaxChars(e.target.value === '' ? null : Math.min(40, Math.max(6, Number(e.target.value))))} /></label>
+              </div>
+              <span className="hint">So wird der Text im Clip aufgeteilt (höchstens 3 Wörter je Einblendung). Text direkt korrigieren,
+                Enter oder Klick daneben übernimmt; leeren entfernt die Einblendung. Wirksam mit „Speichern & rendern“.</span>
+              <div className="cap-lines" style={{ opacity: captionsOn ? 1 : 0.45 }}>
+                {lines.length === 0 && <span className="small muted">Kein gesprochener Text im Clip.</span>}
+                {lines.map((l) => (
+                  <div key={`${l.at.toFixed(2)}:${l.idx.join("-")}:${l.text}`} className={`cap-line${l.speaker !== mainSpeaker ? ' guest' : ''}${l.edited ? ' edited' : ''}`}>
+                    <button className="btn text cap-t" title="In der Quelle abspielen" onClick={() => seek(l.t0)}>{fmtDur(l.at)}</button>
+                    <input defaultValue={l.text} style={{ fontFamily: effFont }} aria-label={`Untertitel bei ${fmtDur(l.at)}`}
+                      onBlur={(e) => { if (e.currentTarget.value !== l.text) editLine(l.idx, e.currentTarget.value); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = l.text; e.currentTarget.blur(); } }} />
+                    <span className={`cap-n${l.text.length > effChars ? ' over' : ''}`}>{l.text.length}</span>
+                  </div>
+                ))}
+              </div>
+              {Object.keys(edits).length > 0 && (
+                <div className="row"><span className="small muted grow">{Object.keys(edits).length === 1 ? "1 Wort" : `${Object.keys(edits).length} Wörter`} geändert</span>
+                  <button className="btn text" onClick={() => setEdits({})}><span className="ms">undo</span>Änderungen verwerfen</button></div>)}
             </section>
 
             {ctx && (
@@ -297,4 +350,41 @@ function LayoutPreview({ clip, layout, slots, tracks, master, onSlot, dirty }: {
       </div>
     </div>
   );
+}
+
+// ---------------------------------------------------------------- Untertitel-Zeilen
+// Gleiche Aufteilung wie render/captions.py (group): höchstens 3 Wörter, max. Zeichen, neue Zeile bei Pause,
+// Sprecherwechsel oder Satzende. Reihenfolge wie im fertigen Clip (Cold Open zuerst).
+interface CapLine { idx: number[]; text: string; t0: number; at: number; speaker: string; edited: boolean }
+
+function captionLines(words: CaptionWord[], edits: Record<number, string>, ranges: Range[], maxChars: number): CapLine[] {
+  const placed: { i: number; text: string; t0: number; t1: number; at: number; speaker: string }[] = [];
+  let offset = 0;
+  for (const r of ranges) {
+    words.forEach((w, i) => {
+      const text = (edits[i] ?? w.text).trim();
+      if (!text || w.t1 <= r.start || w.t0 >= r.end) return;
+      placed.push({ i, text, t0: w.t0, t1: w.t1, at: Math.max(w.t0, r.start) - r.start + offset, speaker: w.speaker });
+    });
+    offset += r.end - r.start;
+  }
+  placed.sort((a, b) => a.at - b.at);
+  const out: CapLine[] = [];
+  let cur: typeof placed = [];
+  const flush = () => {
+    if (!cur.length) return;
+    out.push({ idx: cur.map((w) => w.i), text: cur.map((w) => w.text).join(' '), t0: cur[0].t0, at: cur[0].at,
+      speaker: cur[0].speaker, edited: cur.some((w) => w.i in edits) });
+    cur = [];
+  };
+  for (const w of placed) {
+    if (cur.length) {
+      const last = cur[cur.length - 1];
+      const tooLong = [...cur, w].map((x) => x.text).join(' ').length > maxChars;
+      if (cur.length >= 3 || tooLong || w.t0 - last.t1 > 0.6 || w.speaker !== last.speaker || /[.!?]$/.test(last.text)) flush();
+    }
+    cur.push(w);
+  }
+  flush();
+  return out;
 }

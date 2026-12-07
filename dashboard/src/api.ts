@@ -31,6 +31,8 @@ export interface Clip {
   captions: CaptionWord[];
   captions_enabled: boolean;
   speaker_colors: boolean;
+  caption_font: string | null;
+  caption_max_chars: number | null;
   output: string | null;
   thumbnail: string | null;
   qa: { ok?: boolean; issues?: string[]; warnings?: string[]; duration?: number; lufs?: number | null };
@@ -139,6 +141,7 @@ export const api = {
   rerender: (id: string) => post<Clip>(`/api/clips/${id}/rerender`),
   resolve: (id: string, render = false) => post<{ timeline?: string }>(`/api/clips/${id}/resolve?render=${render}`),
   context: (id: string) => req<ClipContext>(`/api/clips/${id}/context`),
+  captionStyle: () => req<{ fonts: string[]; font: string; max_chars: number }>('/api/captions/style'),
   trigger: () => post<{ ok: boolean }>('/api/trigger/manual'),
   streams: () => req<StreamRow[]>('/api/streams'),
   archive: (id: string, force = false) => post<{ path: string }>(`/api/streams/${id}/archive?force=${force}`),

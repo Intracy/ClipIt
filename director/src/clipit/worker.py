@@ -642,7 +642,7 @@ class Director:
             raise ValueError("Clip unbekannt")
         data = r.model_dump()
         allowed = {"main", "cold_open", "layout", "title", "hook_text", "captions", "captions_enabled",
-                   "speaker_colors", "facecam_crop", "game_crop", "panel_tracks"}
+                   "speaker_colors", "facecam_crop", "game_crop", "panel_tracks", "caption_font", "caption_max_chars"}
         data.update({k: v for k, v in changes.items() if k in allowed})
         new = Recipe.model_validate(data)
         if "panel_tracks" in changes:

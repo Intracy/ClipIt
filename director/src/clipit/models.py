@@ -114,6 +114,9 @@ class Recipe(BaseModel):
     captions: list[CaptionWord] = Field(default_factory=list)
     captions_enabled: bool = True
     speaker_colors: bool = True
+    # Leer = Vorgabe aus den Einstellungen (render.font / render.caption_max_chars)
+    caption_font: str | None = None
+    caption_max_chars: int | None = Field(None, ge=6, le=40)
     output: str | None = None
     thumbnail: str | None = None
     qa: dict = Field(default_factory=dict)

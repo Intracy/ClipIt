@@ -13,7 +13,7 @@ from . import captions as cap
 from . import layout as lay
 
 log = logging.getLogger(__name__)
-FONTS_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+FONTS_DIR = cap.FONTS_DIR
 
 
 @dataclass
@@ -112,9 +112,10 @@ def build_command(recipe: Recipe, sources: dict[str, TrackSource], cfg: RenderCf
     ass = ""
     vout = "[vc]"
     if recipe.captions_enabled and (recipe.captions or recipe.hook_text):
-        ass = cap.build_ass(recipe.captions, recipe.ranges(), W, H, lay.caption_y(panels, H), font=cfg.font,
-                            size=cfg.caption_size, hook_text=recipe.hook_text, speaker_colors=recipe.speaker_colors,
-                            main_speaker=cfg.main_speaker)
+        ass = cap.build_ass(recipe.captions, recipe.ranges(), W, H, lay.caption_y(panels, H),
+                            font=recipe.caption_font or cfg.font, size=cfg.caption_size,
+                            max_chars=recipe.caption_max_chars or cfg.caption_max_chars, hook_text=recipe.hook_text,
+                            speaker_colors=recipe.speaker_colors, main_speaker=cfg.main_speaker)
         (workdir / "captions.ass").write_text(ass, encoding="utf-8")
         fonts = f":fontsdir={FONTS_DIR.as_posix()}" if FONTS_DIR.exists() else ""
         # Relativer Dateiname, weil FFmpeg im Arbeitsordner läuft (spart das Escaping von Pfaden im Filter).

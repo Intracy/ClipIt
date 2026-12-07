@@ -12,12 +12,13 @@ interface SettingsData {
   secrets: Record<string, SecretState>;
   mediamtx: { password_set: boolean; path: string };
   default_prices?: Record<string, number[]>;
+  fonts?: string[];
   files: { config: string; env: string };
 }
 
 type Field =
   | { k: string; label: string; type: 'text' | 'number' | 'bool' | 'list' | 'url'; help?: string; step?: number; min?: number; max?: number }
-  | { k: string; label: string; type: 'select'; options: [string, string][]; help?: string }
+  | { k: string; label: string; type: 'select'; options: [string, string][] | 'fonts'; help?: string }
   | { k: string; label: string; type: 'secret'; help?: string };
 
 interface Section { id: string; title: string; icon: string; intro?: string; test?: string; fields: Field[]; extra?: 'stream-deck' | 'obs' | 'prices' | 'emotes' | 'discover' | 'twitch' }
@@ -109,6 +110,8 @@ const SECTIONS: Section[] = [
       { k: 'moment.before_s', label: 'Bei Auslöser: so weit zurückschauen (s)', type: 'number', min: 10 },
       { k: 'moment.after_s', label: 'Bei Auslöser: so weit nachschauen (s)', type: 'number', min: 5 },
       { k: 'render.caption_size', label: 'Untertitel-Größe (px bei 1080 Breite)', type: 'number', min: 30, max: 140 },
+      { k: 'render.font', label: 'Untertitel-Schrift', type: 'select', options: 'fonts', help: 'Vorgabe für neue Clips. Im Editor je Clip änderbar.' },
+      { k: 'render.caption_max_chars', label: 'Untertitel: max. Zeichen pro Einblendung', type: 'number', min: 6, max: 40, help: 'Weniger = kürzere, schnellere Einblendungen (höchstens 3 Wörter). Ein einzelnes langes Wort steht trotzdem allein da.' },
       { k: 'render.game_volume', label: 'Spiel-Lautstärke im Clip (0–1)', type: 'number', step: 0.05, min: 0, max: 1 },
       { k: 'render.video_bitrate', label: 'Video-Bitrate', type: 'text', help: 'z. B. 16M' },
     ],
@@ -223,7 +226,8 @@ export function SettingsPage() {
     }
     let input: ReactNode;
     if (f.type === 'select') {
-      const opts = f.options.some(([o]) => o === v) ? f.options : [...f.options, [String(v), String(v)] as [string, string]];
+      const base: [string, string][] = f.options === 'fonts' ? (data.fonts ?? []).map((n) => [n, n]) : f.options;
+      const opts = base.some(([o]) => o === v) ? base : [...base, [String(v), String(v)] as [string, string]];
       input = <select value={v} onChange={(e) => set(f.k, e.target.value)}>{opts.map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select>;
     } else if (f.type === 'list') {
       input = <textarea rows={3} value={(v ?? []).join('\n')} onChange={(e) => set(f.k, e.target.value.split('\n').map((x) => x.trim()).filter(Boolean))} />;

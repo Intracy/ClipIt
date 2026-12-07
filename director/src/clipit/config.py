@@ -251,6 +251,8 @@ class RenderCfg(BaseModel):
     core_muted: list[str] = Field(default_factory=list, exclude=True)        # feste Spuren ohne Ton im Clip
     font: str = "Space Grotesk"
     caption_size: int = 72
+    # Höchstens so viele Zeichen stehen gleichzeitig als Untertitel im Bild (bei max. 3 Wörtern)
+    caption_max_chars: int = Field(18, ge=6, le=40)
 
 
 class ResolveCfg(BaseModel):

@@ -26,6 +26,7 @@ from .. import connections as conn
 from .. import settings_store as store
 from ..config import DEFAULT_PRICES, Settings
 from ..models import Range, Source, Status
+from ..render.captions import available_fonts
 from ..resolve import ResolveError, open_in_resolve
 from ..resolve.export import export as export_for_resolve
 from ..worker import Director
@@ -237,6 +238,11 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
         if body.end <= body.start:
             raise HTTPException(400, "Ende vor Start")
         return (await d.manual_clip(body.stream_id, body.start, body.end, body.layout, body.title)).model_dump()
+
+    @app.get("/api/captions/style")
+    async def caption_style():
+        """Schriften und Vorgaben für den Untertitel-Bereich im Editor."""
+        return {"fonts": available_fonts(), "font": cfg.render.font, "max_chars": cfg.render.caption_max_chars}
 
     @app.get("/api/clips/{cid}/context")
     async def context(cid: str, pad: float = 30):
@@ -488,6 +494,7 @@ def create_app(cfg: Settings, director: Director | None = None) -> FastAPI:
     async def get_settings():
         return {"config": cfg.model_dump(mode="json"), "secrets": store.secrets_state(),
                 "default_prices": {k: list(v) for k, v in DEFAULT_PRICES.items()},
+                "fonts": available_fonts(),
                 "mediamtx": {"password_set": bool(store.mediamtx_password()), "path": str(store.mediamtx_path())},
                 "files": {"config": str(store.config_path()), "env": str(store.env_path())}}
 

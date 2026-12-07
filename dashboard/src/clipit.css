@@ -100,6 +100,16 @@
 .words .w.now { background: var(--primary); color: var(--on-primary); }
 .words .w:hover { background: var(--surface-high); }
 .words .w.guest { font-style: italic; }
+.cap-lines { display: flex; flex-direction: column; gap: 4px; max-height: 420px; overflow: auto; padding-right: 4px; }
+.cap-line { display: flex; align-items: center; gap: 8px; }
+.cap-line .cap-t { height: 30px; padding: 0 8px; font-family: var(--font-mono); font-size: 12px; min-width: 56px; }
+.cap-line input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--outline-variant);
+  background: var(--surface-low); color: var(--on-surface); font-weight: 700; font-size: 15px; text-transform: uppercase; letter-spacing: .02em; }
+.cap-line input:focus { outline: 2px solid var(--primary); border-color: transparent; text-transform: none; }
+.cap-line.guest input { border-left: 3px solid #3de0e8; }
+.cap-line.edited input { border-color: var(--primary); }
+.cap-line .cap-n { font-family: var(--font-mono); font-size: 11px; color: var(--on-surface-variant); width: 22px; text-align: right; }
+.cap-line .cap-n.over { color: var(--tertiary, #ffd166); }
 .kbd { font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--outline-variant); background: var(--surface-low); }
 
 /* ---------- PIN ---------- */
